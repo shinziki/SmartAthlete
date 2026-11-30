@@ -34,13 +34,32 @@ export function acwrBarClass(acwr, s = DEFAULT_SETTINGS) {
   return { 'High load': 'danger', Elevated: 'warn', Undertraining: 'under' }[readinessOf(acwr, s)] || ''
 }
 
-/** Metric rows belonging to a session (by id, or by same-day for rows with no session_id). */
+/**
+ * Metric rows belonging to a session: only rows saved to it. Rows with no session_id are
+ * runs not tied to a scheduled session; they used to count for every session that day, so
+ * athletes who never checked in showed as having completed it (pilot 2026-11-29).
+ */
 export function metricsForSession(session, metrics) {
-  return metrics.filter((m) =>
-    m.session_id != null
-      ? m.session_id === session.id
-      : dayKey(m.completed_at || m.created_at) === session.date
-  )
+  return metrics.filter((m) => m.session_id != null && m.session_id === session.id)
+}
+
+/** Minutes after midnight for a stored time ("3:00 PM", "3:00?PM", "15:00"), or null. */
+export function clockMinutes(t) {
+  const m = String(t || '').replace(/[^ -~]|\?/g, ' ').trim().match(/^(\d{1,2}):(\d{2})(?::\d{2})?\s*([AaPp][Mm])?/)
+  if (!m) return null
+  let h = +m[1] % 24
+  if (m[3]) h = (h % 12) + (/p/i.test(m[3]) ? 12 : 0)
+  return h * 60 + +m[2]
+}
+
+/** The session's time is over: an earlier day, or today after its end time. */
+export function sessionEnded(s, now = Date.now()) {
+  const today = dayKey(now)
+  if (s.date !== today) return s.date < today
+  const end = clockMinutes(s.end_time)
+  if (end == null) return false
+  const d = new Date(now)
+  return d.getHours() * 60 + d.getMinutes() >= end
 }
 
 /** Derive everything the coach pages display from the raw Supabase rows. */
@@ -118,11 +137,12 @@ export function derive({ athletes, sessions, metrics, injuries = [], progress = 
   const counts = { Undertraining: 0, Optimal: 0, Elevated: 0, 'High load': 0, 'Building baseline': 0, 'No data': 0 }
   roster.forEach((r) => { counts[r.readiness]++ })
 
-  const todayKey = dayKey(now)
   const sessionRows = sessions.map((s) => {
     const recs = metricsForSession(s, metrics)
     const present = new Set(recs.map((r) => r.athlete_id)).size
-    return { ...s, present, recorded: recs.length, status: s.date >= todayKey && !recs.length ? 'Upcoming' : 'Completed' }
+    // Completed only when someone has a result for it; over with nobody recorded: Not attended
+    const status = recs.length ? 'Completed' : sessionEnded(s, now) ? 'Not attended' : 'Upcoming'
+    return { ...s, present, recorded: recs.length, status }
   })
 
   return {

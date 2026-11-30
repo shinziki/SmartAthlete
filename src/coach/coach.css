@@ -410,3 +410,15 @@ body:has(.coach-app[data-theme="dark"]) { background: #0d131a; }
 @media (prefers-reduced-motion: reduce) {
   .sa-live-dot { animation: none; }
 }
+
+/* Workouts a drill can't take right now (it already has one, or another drill has this one) */
+.sa-workout:disabled,
+.sa-search-row:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+}
+
+/* Edit / delete in the sessions table */
+.sa-row-action { padding: 0.15rem 0.35rem; color: var(--bs-secondary-color); }
+.sa-row-action:hover, .sa-row-action:focus-visible { color: var(--bs-emphasis-color); }
+.sa-row-action.text-danger:hover { color: var(--bs-danger) !important; }

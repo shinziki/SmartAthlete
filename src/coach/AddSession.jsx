@@ -4,9 +4,10 @@ import 'leaflet/dist/leaflet.css'
 import { supabase } from '../supabaseClient'
 import { maskName } from '../privacy'
 import { PageHeader } from './ui'
+import { clockMinutes } from './useCoachData'
 import {
   CATEGORY_CONFIG, DRILL_CATEGORIES, SENSORS, TRACKS, WORKOUT_SUGGESTIONS,
-  drillCountUnit, drillHasSetsReps, drillTargetTotal, searchWorkouts,
+  drillCountUnit, drillHasSetsReps, drillTargetTotal, restAfterDrill, searchWorkouts,
 } from './drillPlan'
 
 /**
@@ -165,13 +166,13 @@ function SetsReps({ drill, color, onChange }) {
     <div className="sa-drill-target d-grid gap-2" style={{ borderColor: `${color}55` }}>
       <div className="d-flex align-items-center gap-2">
         <i className="bi bi-123" style={{ color }} />
-        <span className="fw-bold small flex-grow-1">Target: {total} {unit}</span>
+        <span className="fw-bold small flex-grow-1">{drill.sets} sets × {drill.reps} {unit}</span>
         <button type="button" className="btn btn-link btn-sm text-danger p-0 fw-semibold text-decoration-none" onClick={() => onChange({ sets: undefined, reps: undefined, restSeconds: undefined })}>Remove</button>
       </div>
       <Stepper label="Sets" value={drill.sets ?? 0} min={1} max={10} step={1} onChange={(v) => onChange({ sets: v })} />
       <Stepper label={unit === 'jumps' ? 'Jumps per set' : 'Reps per set'} value={drill.reps ?? 0} min={1} max={100} step={1} onChange={(v) => onChange({ reps: v })} />
       <Stepper label="Rest between sets" value={drill.restSeconds ?? 0} min={0} max={300} step={15} suffix="s" onChange={(v) => onChange({ restSeconds: v })} />
-      <div className="small text-muted">The watch counts the {unit} and compares them with this target. Workload (ACWR) still uses the drill time.</div>
+      <div className="small text-muted">Done one set at a time: the watch counts each set&apos;s {unit}, then the athlete rests before the next set. Workload (ACWR) still uses the drill time.</div>
     </div>
   )
 }
@@ -183,7 +184,7 @@ const MAX_SEARCH_RESULTS = 8
  * Search box for one drill: finds workouts of every drill type by a similar name
  * (searchWorkouts in drillPlan.js) and shows which type each is in.
  */
-function DrillSearch({ drill, index, query, onQuery, onPick }) {
+function DrillSearch({ drill, index, query, onQuery, onPick, lockedReason }) {
   const matches = query.trim() ? searchWorkouts(query, drill.category) : []
   const shown = matches.slice(0, MAX_SEARCH_RESULTS)
   return (
@@ -202,17 +203,19 @@ function DrillSearch({ drill, index, query, onQuery, onPick }) {
         const cc = CATEGORY_CONFIG[category]
         const sameType = category === drill.category
         const on = sameType && (drill.workouts ?? []).includes(workout.name)
+        const locked = on ? null : lockedReason(category, workout.name)
         return (
           <button key={`${category}/${workout.name}`} type="button" aria-pressed={on}
             className="sa-search-row d-flex align-items-center gap-2 text-start"
             style={on ? { borderColor: cc.color, background: cc.bg, color: '#111827' } : undefined}
+            disabled={!!locked} title={locked || undefined}
             onClick={() => onPick(category, workout.name)}>
             <span className="flex-grow-1">
               <span className="d-block fw-bold small">{workout.name}</span>
-              {workout.group && <span className="d-block sa-workout-group">{workout.group}</span>}
+              {(locked || workout.group) && <span className="d-block sa-workout-group">{locked || workout.group}</span>}
             </span>
             <span className="sa-drill-pill" style={{ background: cc.bg, color: cc.color }}><i className={`bi ${cc.icon}`} />{category}</span>
-            <i className={`bi ${on ? 'bi-check-circle-fill' : sameType ? 'bi-plus-circle' : 'bi-arrow-left-right'}`}
+            <i className={`bi ${on ? 'bi-check-circle-fill' : locked ? 'bi-lock' : sameType ? 'bi-plus-circle' : 'bi-arrow-left-right'}`}
               style={{ color: on || sameType ? cc.color : undefined }}
               title={sameType ? undefined : `Switches this drill to ${category}`} />
           </button>
@@ -235,13 +238,32 @@ function DrillsEditor({ drills, onChange }) {
   const total = drills.reduce((s, d) => s + (Number(d.durationMinutes) || 0), 0)
   const update = (id, changes) => onChange(drills.map((d) => (d.id === id ? { ...d, ...changes } : d)))
 
-  // A workout picked from the search. One of this drill's type is toggled like a card; one of
-  // another type switches the drill to that type with just that workout picked (a drill has one
-  // type, so the old type's picks go, as when the type is changed by hand).
+  // One workout per drill, and each workout in one drill only: once a drill has its workout,
+  // the others are locked until it's unticked, and a workout another drill already has is
+  // locked here. Returns why `name` can't be picked in `drill` (null = it can).
+  const lockedReason = (drill, category, name) => {
+    const current = drill.workouts ?? []
+    if (category === drill.category && current.includes(name)) return null
+    if (current.length > 0) return `Untick ${current[0]} first`
+    const other = drills.findIndex((d) => d.id !== drill.id && d.category === category && (d.workouts ?? []).includes(name))
+    return other >= 0 ? `Already in drill #${other + 1}` : null
+  }
+
+  // Tick / untick a workout card (locked ones can't be ticked)
+  const toggleWorkout = (drill, name) => {
+    const picked = drill.workouts ?? []
+    if (picked.includes(name)) return update(drill.id, { workouts: picked.filter((x) => x !== name) })
+    if (lockedReason(drill, drill.category, name)) return
+    update(drill.id, { workouts: [name] })
+  }
+
+  // A workout picked from the search: one of this drill's type is toggled like a card; one of
+  // another type switches the drill to that type with that workout. Locked ones can't be picked.
   const pickFromSearch = (drill, category, name) => {
     const picked = drill.workouts ?? []
+    if (!(category === drill.category && picked.includes(name)) && lockedReason(drill, category, name)) return
     if (category === drill.category) {
-      update(drill.id, { workouts: picked.includes(name) ? picked.filter((x) => x !== name) : [...picked, name] })
+      toggleWorkout(drill, name)
     } else {
       update(drill.id, {
         category, workouts: [name],
@@ -278,7 +300,8 @@ function DrillsEditor({ drills, onChange }) {
             {/* Search every drill type by name: shows which type a drill is in */}
             <DrillSearch drill={drill} index={i} query={queries[drill.id] ?? ''}
               onQuery={(text) => setQueries((p) => ({ ...p, [drill.id]: text }))}
-              onPick={(category, name) => pickFromSearch(drill, category, name)} />
+              onPick={(category, name) => pickFromSearch(drill, category, name)}
+              lockedReason={(category, name) => lockedReason(drill, category, name)} />
 
             <div className="d-flex flex-wrap gap-1" role="radiogroup" aria-label={`Drill ${i + 1} type`}>
               {DRILL_CATEGORIES.map((c) => {
@@ -322,15 +345,18 @@ function DrillsEditor({ drills, onChange }) {
               <div className="sa-workouts">
                 {(WORKOUT_SUGGESTIONS[drill.category] || []).map((w) => {
                   const on = picked.includes(w.name)
+                  const locked = on ? null : lockedReason(drill, drill.category, w.name)
                   return (
                     <button key={w.name} type="button" aria-pressed={on}
                       className={`sa-workout${on ? ' on' : ''}`}
                       style={on ? { borderColor: cfg.color, background: cfg.bg, color: '#111827' } : undefined}
-                      onClick={() => update(drill.id, { workouts: on ? picked.filter((x) => x !== w.name) : [...picked, w.name] })}>
+                      disabled={!!locked} title={locked || undefined}
+                      onClick={() => toggleWorkout(drill, w.name)}>
                       <span className="d-flex justify-content-between gap-2">
                         <span className="fw-bold small">{w.name}</span>
-                        <i className={`bi ${on ? 'bi-check-circle-fill' : 'bi-circle'}`} style={{ color: on ? cfg.color : undefined }} />
+                        <i className={`bi ${on ? 'bi-check-circle-fill' : locked ? 'bi-lock' : 'bi-circle'}`} style={{ color: on ? cfg.color : undefined }} />
                       </span>
+                      {locked && <span className="sa-workout-group fw-bold">{locked}</span>}
                       {w.group && <span className="sa-workout-group">{w.group}</span>}
                       <span className="sa-workout-desc">{w.description}</span>
                       <span className="sa-workout-min">~{w.minutes} min</span>
@@ -362,6 +388,12 @@ function DrillsEditor({ drills, onChange }) {
             {drillHasSetsReps(drill.category) && (
               <SetsReps drill={drill} color={cfg.color} onChange={(c) => update(drill.id, c)} />
             )}
+
+            {/* Rest before the next drill (not after the last one) */}
+            {i < drills.length - 1 && (
+              <Stepper label="Rest after this drill" value={restAfterDrill(drill)} min={0} max={600} step={15} suffix="s"
+                onChange={(v) => update(drill.id, { restAfterSeconds: v })} />
+            )}
           </div>
         )
       })}
@@ -383,25 +415,41 @@ function DrillsEditor({ drills, onChange }) {
 
 // ─── Page ─────────────────────────────────────────────────────
 
-export function AddSession({ user, onCancel, onCreated }) {
-  const [title, setTitle] = useState('')
-  const [sessionType, setSessionType] = useState('training')
-  const [date, setDate] = useState(todayInput)
-  const [startTime, setStartTime] = useState('')
-  const [endTime, setEndTime] = useState('')
-  const [locationType, setLocationType] = useState('venue')
-  const [venueName, setVenueName] = useState('')
-  const [venueCoords, setVenueCoords] = useState(null)
-  const [geofenceRadius, setGeofenceRadius] = useState('40')
-  const [drills, setDrills] = useState([])
+/** A stored time ("3:00 PM", "15:00") as the time input's "HH:MM", or ''. */
+const toTimeInput = (t) => {
+  const m = clockMinutes(t)
+  return m == null ? '' : `${pad(Math.floor(m / 60) % 24)}:${pad(m % 60)}`
+}
+
+/**
+ * Add a session, or edit one ([session]: the stored row). Editing keeps who created it;
+ * everything else on the form is saved over the session.
+ */
+export function AddSession({ user, session = null, onCancel, onCreated, onSaved }) {
+  const editing = !!session
+  const [title, setTitle] = useState(session?.title ?? '')
+  const [sessionType, setSessionType] = useState(session?.session_type || 'training')
+  const [date, setDate] = useState(session?.date || todayInput)
+  const [startTime, setStartTime] = useState(() => toTimeInput(session?.start_time))
+  const [endTime, setEndTime] = useState(() => toTimeInput(session?.end_time))
+  const [locationType, setLocationType] = useState(session?.location_type || 'venue')
+  const [venueName, setVenueName] = useState(session?.venue_name || '')
+  const [venueCoords, setVenueCoords] = useState(() =>
+    session?.latitude != null && session?.longitude != null
+      ? { latitude: Number(session.latitude), longitude: Number(session.longitude) }
+      : null)
+  const [geofenceRadius, setGeofenceRadius] = useState(String(session?.geofence_radius ?? 40))
+  const [drills, setDrills] = useState(() =>
+    (Array.isArray(session?.drills) ? session.drills : []).map((d) => ({ ...d, id: d.id || newId() })))
   const [saving, setSaving] = useState(false)
   const [searchingVenue, setSearchingVenue] = useState(false)
   const [locating, setLocating] = useState(false)
   // How precise the browser's location was (m), shown when it's only a rough estimate
   const [locAccuracy, setLocAccuracy] = useState(null)
   const [error, setError] = useState(null)
-  // Venue name filled in from the pin (reverse lookup): don't look it up again
-  const autoFilledName = useRef(null)
+  // Venue name filled in from the pin (reverse lookup): don't look it up again. When editing,
+  // the saved name already has its saved pin: looking it up would move the pin.
+  const autoFilledName = useRef(session?.venue_name?.trim() || null)
   const nameRequest = useRef(0)
 
   // Looked up while the form is filled in, so Save only has to send the session
@@ -516,9 +564,17 @@ export function AddSession({ user, onCancel, onCreated }) {
           name: d.workouts?.length ? d.workouts.join(', ') : `Drill ${i + 1}: ${d.category}`,
         })),
         total_duration_minutes: totalDurationMinutes,
-        coach_id: coachId,
-        coach_name: maskFullName(`${user?.firstName || ''} ${user?.lastName || ''}`) || null,
       }
+      if (editing) {
+        // Who created it stays as it was
+        const { data, error: err } = await supabase.from('tbl_sessions').update(row).eq('id', session.id).select('id')
+        if (err) throw new Error(err.message || 'Could not save the changes.')
+        if (!data?.length) throw new Error('You do not have permission to change this session.')
+        onSaved?.(session.id, row.title)
+        return
+      }
+      row.coach_id = coachId
+      row.coach_name = maskFullName(`${user?.firstName || ''} ${user?.lastName || ''}`) || null
       const { data, error: err } = await supabase.from('tbl_sessions').insert(row).select('id').single()
       if (err) throw new Error(err.message || 'Could not save the session.')
       onCreated?.(data?.id, row.title)
@@ -530,8 +586,8 @@ export function AddSession({ user, onCancel, onCreated }) {
 
   return (
     <>
-      <button className="sa-back" onClick={onCancel}><i className="bi bi-arrow-left" />All sessions</button>
-      <PageHeader crumb="Sessions" title="Add session" />
+      <button className="sa-back" onClick={onCancel}><i className="bi bi-arrow-left" />{editing ? 'Back' : 'All sessions'}</button>
+      <PageHeader crumb={editing ? `Sessions / ${session.title}` : 'Sessions'} title={editing ? 'Edit session' : 'Add session'} />
 
       <form onSubmit={submit} noValidate className="sa-add-session">
         <div className="row g-3">
@@ -636,7 +692,7 @@ export function AddSession({ user, onCancel, onCreated }) {
 
         <div className="d-flex flex-wrap align-items-center gap-2 mt-3">
           <button type="submit" className="btn btn-sa px-4 fw-semibold" disabled={saving}>
-            {saving ? <><span className="spinner-border spinner-border-sm me-2" />Saving session…</> : 'Create session'}
+            {saving ? <><span className="spinner-border spinner-border-sm me-2" />Saving session…</> : editing ? 'Save changes' : 'Create session'}
           </button>
           <button type="button" className="btn btn-outline-secondary" onClick={onCancel} disabled={saving}>Cancel</button>
           <span className="small text-muted ms-md-2">Athletes' devices will receive a push notification · Check-in window ±15 min</span>

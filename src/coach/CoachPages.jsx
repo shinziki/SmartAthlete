@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { PageHeader, StatRow, Badge, Avatar } from './ui'
 import { FATIGUE_LEVELS } from './fatigue'
-import { readinessBadge, readinessOf, acwrBarClass, metricsForSession, saveJerseyNumber, saveTeam, JERSEY_NUMBER_PATTERN } from './useCoachData'
+import { readinessBadge, readinessOf, acwrBarClass, metricsForSession, saveJerseyNumber, saveTeam, sessionEnded, JERSEY_NUMBER_PATTERN } from './useCoachData'
 import { cleanTime, niceDate, statusBadge, typeBadge, typeLabel } from './format'
 import { SessionDetail } from './SessionDetail'
 import { LiveNow } from './LiveNow'
 import { AddSession } from './AddSession'
+import { supabase } from '../supabaseClient'
 
 const acwrColor = (v) => (v == null ? '' : acwrBarClass(v))
 const teamZoneClass = { 'High load': 'text-danger-sa', Elevated: 'text-warn', Undertraining: 'text-warn', Optimal: 'text-sa' }
@@ -290,6 +291,59 @@ export function Athletes({ d, onChanged }) {
 const sessionIdFromHash = () => (window.location.hash.match(/^#session-(\d+)$/) || [])[1] || null
 const ADD_HASH = '#add-session'
 const addingFromHash = () => window.location.hash === ADD_HASH
+/** The session being edited, from the address (#edit-session-12), or null. */
+const editIdFromHash = () => (window.location.hash.match(/^#edit-session-(\d+)$/) || [])[1] || null
+
+/**
+ * Deletes a session with its check-ins and live progress. Athletes' recorded results stay in
+ * their history (the database unlinks them from the session). Throws a readable error.
+ */
+async function deleteSessionRow(id) {
+  // Progress rows aren't removed by the database itself; check-ins are, but older databases
+  // may lack that rule, so both are cleared first (best effort)
+  await supabase.from('tbl_session_progress').delete().eq('session_id', id)
+  await supabase.from('tbl_session_attendees').delete().eq('session_id', id)
+  const { data, error } = await supabase.from('tbl_sessions').delete().eq('id', id).select('id')
+  if (error) throw new Error(error.message || 'Could not delete the session.')
+  if (!data?.length) throw new Error('You do not have permission to delete this session.')
+}
+
+/** "Delete this session?" with what it removes and keeps. */
+function ConfirmDeleteSession({ session, busy, error, onCancel, onConfirm }) {
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape' && !busy) onCancel() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [busy, onCancel])
+  return (
+    <>
+      <div className="modal d-block" role="dialog" aria-modal="true" aria-labelledby="del-session-title" tabIndex={-1}>
+        <div className="modal-dialog modal-dialog-centered">
+          <div className="modal-content">
+            <div className="modal-header">
+              <h2 className="modal-title fs-5" id="del-session-title">Delete “{session.title}”?</h2>
+            </div>
+            <div className="modal-body">
+              <p className="mb-2">{niceDate(session.date)} · {cleanTime(session.start_time)} – {cleanTime(session.end_time)}</p>
+              <p className="mb-2">The session and its check-ins are removed for everyone, and athletes can no longer check in to it. This can’t be undone.</p>
+              {session.recorded > 0 && (
+                <p className="mb-0 text-muted small">The {session.recorded} recorded result{session.recorded === 1 ? '' : 's'} stay in the athletes’ history and workload, no longer linked to this session.</p>
+              )}
+              {error && <div className="alert alert-danger small mt-3 mb-0" role="alert">{error}</div>}
+            </div>
+            <div className="modal-footer">
+              <button type="button" className="btn btn-outline-secondary" onClick={onCancel} disabled={busy}>Cancel</button>
+              <button type="button" className="btn btn-danger fw-semibold" onClick={onConfirm} disabled={busy} autoFocus>
+                {busy ? <><span className="spinner-border spinner-border-sm me-2" />Deleting…</> : 'Delete session'}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div className="modal-backdrop show" />
+    </>
+  )
+}
 
 export function Sessions({ d, user, onChanged }) {
   const months = [...new Set(d.sessionRows.map((s) => s.date?.slice(0, 7)))].filter(Boolean)
@@ -300,15 +354,23 @@ export function Sessions({ d, user, onChanged }) {
   const [openId, setOpenId] = useState(sessionIdFromHash)
   // The Add session form gets an address the same way (#add-session)
   const [adding, setAdding] = useState(addingFromHash)
+  // The Edit form, the same way (#edit-session-12)
+  const [editId, setEditId] = useState(editIdFromHash)
   const [created, setCreated] = useState(null)
+  // Message after an edit or delete ({ text })
+  const [notice, setNotice] = useState(null)
+  // Delete confirmation: the session, and its progress
+  const [deleting, setDeleting] = useState(null)
+  const [deleteBusy, setDeleteBusy] = useState(false)
+  const [deleteError, setDeleteError] = useState(null)
   const pushed = useRef(false)
   const listScroll = useRef(0)
   useEffect(() => {
-    const onPop = () => { setOpenId(sessionIdFromHash()); setAdding(addingFromHash()) }
+    const onPop = () => { setOpenId(sessionIdFromHash()); setAdding(addingFromHash()); setEditId(editIdFromHash()) }
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
   }, [])
-  useEffect(() => { if (adding) window.scrollTo({ top: 0, behavior: 'instant' }) }, [adding])
+  useEffect(() => { if (adding || editId) window.scrollTo({ top: 0, behavior: 'instant' }) }, [adding, editId])
   const openAdd = () => {
     listScroll.current = window.scrollY
     window.history.pushState(null, '', ADD_HASH)
@@ -350,6 +412,49 @@ export function Sessions({ d, user, onChanged }) {
     }
   }
 
+  // Edit: opened from the list or from a session's page (Back returns there)
+  const openEdit = (id) => {
+    if (!openId) listScroll.current = window.scrollY
+    window.history.pushState(null, '', `#edit-session-${id}`)
+    pushed.current = true
+    setCreated(null)
+    setNotice(null)
+    setEditId(String(id))
+  }
+  const closeEdit = () => {
+    if (pushed.current) {
+      pushed.current = false
+      window.history.back() // popstate closes it
+    } else {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search)
+      setEditId(null)
+    }
+  }
+
+  const askDelete = (s) => { setDeleteError(null); setDeleting(s) }
+  const confirmDelete = async () => {
+    const s = deleting
+    if (!s) return
+    setDeleteBusy(true)
+    setDeleteError(null)
+    try {
+      await deleteSessionRow(s.id)
+      setDeleting(null)
+      setNotice({ text: `“${s.title}” was deleted.` })
+      // Back to the list if it was open
+      if (openId && String(openId) === String(s.id)) closeSession()
+      onChanged?.()
+    } catch (err) {
+      setDeleteError(err.message || 'Could not delete the session.')
+    } finally {
+      setDeleteBusy(false)
+    }
+  }
+  const deleteDialog = deleting && (
+    <ConfirmDeleteSession session={deleting} busy={deleteBusy} error={deleteError}
+      onCancel={() => setDeleting(null)} onConfirm={confirmDelete} />
+  )
+
   if (adding) {
     return (
       <AddSession
@@ -360,8 +465,46 @@ export function Sessions({ d, user, onChanged }) {
     )
   }
 
+  if (editId) {
+    const editing = d.sessions.find((s) => String(s.id) === editId)
+    if (!editing) {
+      return (
+        <>
+          <button className="sa-back" onClick={closeEdit}><i className="bi bi-arrow-left" />Back</button>
+          <div className="sa-card p-5 text-center text-muted">
+            <i className="bi bi-calendar-x fs-1 text-sa" />
+            <p className="mt-2 mb-0">This session no longer exists or you can’t see it.</p>
+          </div>
+        </>
+      )
+    }
+    return (
+      <AddSession
+        key={editId}
+        user={user}
+        session={editing}
+        onCancel={closeEdit}
+        onSaved={(id, title) => { setNotice({ text: `Changes to “${title}” were saved.` }); closeEdit(); onChanged?.() }}
+      />
+    )
+  }
+
   if (openId) {
-    return <SessionDetail d={d} session={d.sessionRows.find((s) => String(s.id) === openId)} onBack={closeSession} />
+    const open = d.sessionRows.find((s) => String(s.id) === openId)
+    return (
+      <>
+        {notice && (
+          <div className="alert alert-success d-flex justify-content-between align-items-center" role="status">
+            <span><i className="bi bi-check-circle-fill me-2" />{notice.text}</span>
+            <button type="button" className="btn-close" aria-label="Dismiss" onClick={() => setNotice(null)} />
+          </div>
+        )}
+        <SessionDetail d={d} session={open} onBack={closeSession}
+          onEdit={open && !sessionEnded(open) ? () => openEdit(open.id) : null}
+          onDelete={open ? () => askDelete(open) : null} />
+        {deleteDialog}
+      </>
+    )
   }
 
   const rows = d.sessionRows.filter((s) => month === 'all' || s.date?.startsWith(month))
@@ -383,6 +526,13 @@ export function Sessions({ d, user, onChanged }) {
           <button type="button" className="btn-close" aria-label="Dismiss" onClick={() => setCreated(null)} />
         </div>
       )}
+      {notice && (
+        <div className="alert alert-success d-flex justify-content-between align-items-center" role="status">
+          <span><i className="bi bi-check-circle-fill me-2" />{notice.text}</span>
+          <button type="button" className="btn-close" aria-label="Dismiss" onClick={() => setNotice(null)} />
+        </div>
+      )}
+      {deleteDialog}
       <StatRow items={[
         { label: 'This week', value: d.sessionsThisWeek, note: 'sessions' },
         { label: 'Avg attendance', value: `${avgAtt}%`, note: 'recorded athletes / roster', noteClass: 'text-sa' },
@@ -392,7 +542,7 @@ export function Sessions({ d, user, onChanged }) {
       <div className="sa-card p-3">
         <div className="table-responsive">
           <table className="table sa-table">
-            <thead><tr><th>Date</th><th>Session</th><th>Type</th><th>Venue</th><th>Time</th><th>Duration</th><th>Attendance</th><th>Status</th><th aria-label="Open" /></tr></thead>
+            <thead><tr><th>Date</th><th>Session</th><th>Type</th><th>Venue</th><th>Time</th><th>Duration</th><th>Attendance</th><th>Status</th><th className="text-end">Actions</th></tr></thead>
             <tbody>
               {rows.length === 0 && <Empty cols={9} text="No sessions yet." />}
               {rows.map((s) => (
@@ -406,7 +556,26 @@ export function Sessions({ d, user, onChanged }) {
                   <td>{s.total_duration_minutes ? `${s.total_duration_minutes} min` : '—'}</td>
                   <td>{s.status === 'Upcoming' ? '—' : `${s.present}/${rosterSize}`}</td>
                   <td><Badge color={statusBadge[s.status]}>{s.status}</Badge></td>
-                  <td className="text-end"><i className="bi bi-chevron-right sa-row-chev" aria-hidden="true" /></td>
+                  {/* Own clicks: they don't open the session */}
+                  <td className="text-end text-nowrap" onClick={(e) => e.stopPropagation()}>
+                    {sessionEnded(s) ? (
+                      <span className="d-inline-block" title="Sessions that are over can’t be edited">
+                        <button type="button" className="btn btn-sm btn-link sa-row-action" disabled aria-label={`Edit ${s.title} (over)`}>
+                          <i className="bi bi-pencil" />
+                        </button>
+                      </span>
+                    ) : (
+                      <button type="button" className="btn btn-sm btn-link sa-row-action" onClick={() => openEdit(s.id)}
+                        aria-label={`Edit ${s.title}`} title="Edit">
+                        <i className="bi bi-pencil" />
+                      </button>
+                    )}
+                    <button type="button" className="btn btn-sm btn-link sa-row-action text-danger" onClick={() => askDelete(s)}
+                      aria-label={`Delete ${s.title}`} title="Delete">
+                      <i className="bi bi-trash3" />
+                    </button>
+                    <i className="bi bi-chevron-right sa-row-chev ms-1" aria-hidden="true" />
+                  </td>
                 </tr>
               ))}
             </tbody>

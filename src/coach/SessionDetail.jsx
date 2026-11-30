@@ -90,7 +90,7 @@ function useSessionExtras(sessionId, live) {
 
 /* ------------------------------ View ------------------------------ */
 
-export function SessionDetail({ d, session: s, onBack }) {
+export function SessionDetail({ d, session: s, onBack, onEdit, onDelete }) {
   const today = dayKey(Date.now())
   const isToday = s?.date === today
   const past = useSessionExtras(isToday ? null : s?.id, false)
@@ -142,7 +142,10 @@ export function SessionDetail({ d, session: s, onBack }) {
     const prog = progByAthlete[r.athleteId]
     let result
     const pres = prog?.status === 'in_progress' ? presenceOf(att, prog, now) : null
-    if (r.rec) result = ENDED[r.rec.end_reason] || ['Recorded', 'green']
+    if (r.rec && (!att || att.status === 'declined')) {
+      // A result with no check-in: saved to this session by mistake by older app builds
+      result = [`${(ENDED[r.rec.end_reason] || ['Recorded'])[0]} · no check-in`, 'amber']
+    } else if (r.rec) result = ENDED[r.rec.end_reason] || ['Recorded', 'green']
     else if (pres) result = [pres[0], pres[1], pres[2]]
     else if (att?.status === 'declined') result = ['Declined', 'gray']
     else if (att) result = [over ? 'No watch data' : 'Checked in', over ? 'amber' : 'teal']
@@ -178,6 +181,16 @@ export function SessionDetail({ d, session: s, onBack }) {
       <PageHeader crumb={`Sessions / ${s.title}`} title={s.title}>
         <Badge color={typeBadge[s.session_type] || 'blue'}>{typeLabel(s.session_type)}</Badge>
         <Badge color={statusBadge[s.status]} dot>{s.status}</Badge>
+        {onEdit && (
+          <button type="button" className="btn btn-sm btn-outline-secondary fw-semibold" onClick={onEdit}>
+            <i className="bi bi-pencil me-1" />Edit
+          </button>
+        )}
+        {onDelete && (
+          <button type="button" className="btn btn-sm btn-outline-danger fw-semibold" onClick={onDelete}>
+            <i className="bi bi-trash3 me-1" />Delete
+          </button>
+        )}
       </PageHeader>
       <div className="sa-detail-meta mb-3">
         <span><i className="bi bi-calendar3" />{longDate(s.date)}</span>
@@ -215,7 +228,7 @@ export function SessionDetail({ d, session: s, onBack }) {
                     <div className="sa-card-sub">
                       {num(dr.durationMinutes) ? `${dr.durationMinutes} min` : '—'}
                       {num(dr.sets) && num(dr.reps) ? ` · ${dr.sets} × ${dr.reps}` : ''}
-                      {num(dr.restSeconds) ? ` · ${dr.restSeconds}s rest` : ''}
+                      {num(dr.restSeconds) ? ` · ${dr.restSeconds}s rest between sets` : ''}
                     </div>
                   </div>
                   <div className="text-end sa-card-sub" style={{ whiteSpace: 'nowrap' }}>

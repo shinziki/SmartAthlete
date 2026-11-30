@@ -396,6 +396,12 @@ export function searchWorkouts(query, current) {
 
 /** Drill types whose reps / jumps the watch counts, so a sets × reps target makes sense. */
 export const drillHasSetsReps = (c) => c === "Strength" || c === "Jumping" || c === "Plyometrics"
+
+/** Rest after a drill before the next one, in seconds (3 minutes unless the coach set one). Same as the phone app. */
+export const restAfterDrill = (d) => {
+  const r = Number(d?.restAfterSeconds)
+  return d?.restAfterSeconds == null || !Number.isFinite(r) || r < 0 ? 180 : Math.round(r)
+}
 export const drillCountUnit = (c) => (c === "Jumping" || c === "Plyometrics" ? "jumps" : "reps")
 export function drillTargetTotal(d) {
   const sets = Number(d?.sets), reps = Number(d?.reps)
