@@ -41,8 +41,8 @@ class WorkoutSensorTracker(private val sensorManager: SensorManager?) {
     enum class RepStyle(val minSwing: Float, val minRepMs: Long, val maxRepMs: Long, val needsImpact: Boolean) {
         // Counted from the forearm's tilt cycles instead (PUSH_UP_CYCLE, see detectRep); minSwing unused
         PUSH_UP(2.2f, 700L, 6_000L, false),
-        // Torso (and the wrist on the chest) turns ~60-90°: small arm moves while sitting don't
-        SIT_UP(3.5f, 900L, 8_000L, false),
+        // Hands behind the head: counted by SitUpDetector (the watch turns with the upper body)
+        SIT_UP(3.5f, 900L, 12_000L, false),
         SQUAT(1.8f, 800L, 6_000L, false),
         // Arms go overhead and the feet land every rep
         JACK(3.5f, 350L, 3_000L, true),
@@ -137,6 +137,16 @@ class WorkoutSensorTracker(private val sensorManager: SensorManager?) {
                 return parts.all { p -> IN_PLACE_WORDS.any { it in p } && TRAVEL_WORDS.none { it in p } }
             }
 
+            /**
+             * Jumps in place that must show a clear take-off (see JumpDetector.needsClearTakeoff):
+             * squat, vertical, countermovement jumps. Not tuck or star jumps.
+             */
+            fun needsClearTakeoff(name: String?): Boolean {
+                if (!inPlace(name)) return false
+                val n = name!!.lowercase()
+                return "tuck" !in n && "star" !in n
+            }
+
             /** True when the drill is tuck jumps (see JumpDetector.tuck). */
             fun tuck(name: String?): Boolean = name?.lowercase()?.contains("tuck") == true
         }
@@ -145,11 +155,21 @@ class WorkoutSensorTracker(private val sensorManager: SensorManager?) {
     /** Plyometric styles of the current drill (from its name, see [setDrillName]). */
     var plyoStyles: Set<PlyoStyle> = PlyoStyle.entries.toSet(); private set
 
+    /** Sit-ups (hands behind the head), see SitUpDetector */
+    private val sitUps = SitUpDetector().apply { log = { note("situp_judge", it) } }
+    /** Zig-zag shuffle: counted in cones, see ConeShuffleDetector */
+    private val cones = ConeShuffleDetector().apply { log = { note("cone_judge", it) } }
+    /** The current drill is counted in cones (its "reps" are cones reached) */
+    var countCones = false; private set
+
     fun setDrillName(name: String?) {
         if (name != drillName) {
             drillName = name
             note("drill", "Drill '$name'")
+            sitUps.reset()
+            cones.reset()
         }
+        countCones = ConeShuffleDetector.appliesTo(name)
         val style = RepStyle.forDrill(name)
         if (style != repStyle) {
             repStyle = style
@@ -182,6 +202,7 @@ class WorkoutSensorTracker(private val sensorManager: SensorManager?) {
         jumpDetector.armSwing = PlyoStyle.armSwing(drillName)
         jumpDetector.tuck = PlyoStyle.tuck(drillName)
         jumpDetector.inPlace = PlyoStyle.inPlace(drillName)
+        jumpDetector.needsClearTakeoff = PlyoStyle.needsClearTakeoff(drillName)
     }
 
     companion object {
@@ -216,6 +237,8 @@ class WorkoutSensorTracker(private val sensorManager: SensorManager?) {
         private const val GYRO_PERIOD_US = 20_000
         // Heart-rate-only wrist contact: a dropout shorter than this doesn't stop counting
         private const val CONTACT_DROPOUT_GRACE_MS = 3_000L
+        // A reliable heart-rate reading this recent means the sensor still feels a pulse
+        private const val HR_CONTACT_FRESH_MS = 3_000L
 
         // Rep counting: a rep tilts the wrist one way and back, which shows up as a slow
         // swing of gravity along one accelerometer axis. Smooth out impacts, remove the
@@ -227,6 +250,8 @@ class WorkoutSensorTracker(private val sensorManager: SensorManager?) {
         private const val REP_STREAK_TO_COUNT = 3
         // Consecutive reps may differ in size at most this much (a real set is regular)
         private const val REP_MAX_SIZE_RATIO = 2.5f
+        // Zig-zag shuffle: a pause this long between cones starts a new set
+        private const val CONE_MAX_GAP_MS = 8_000L
         // Jumping jacks / burpees: the feet must hit the ground during each rep (~1.6 g)
         private const val REP_IMPACT = 15.7f
 
@@ -255,26 +280,6 @@ class WorkoutSensorTracker(private val sensorManager: SensorManager?) {
         private const val PUSH_UP_MAX_SPIN = 4.0f
         /** Wrist acceleration besides gravity (m/s², ~0.35 g): a planted hand barely moves */
         private const val PUSH_UP_MAX_MOVE = 3.5f
-
-        // Sit-ups (arms crossed on the chest): the whole torso lifts ~60-90°. The forearms lie
-        // across the chest, so the watch turns around the forearm, rides on the chest without
-        // swinging, and at the bottom (lying back) its face points up at the ceiling.
-        // Moving a hand or arm while sitting fails at least one of these.
-        /** Tilt of the watch over the rep (gravity change, m/s²; ~6 = ~40°) */
-        private const val SIT_UP_MIN_SIZE = 6.0f
-        /** Lying back at the bottom: gravity into the watch face at least this (~0.7 g = within ~45° of flat) */
-        private const val SIT_UP_MIN_LYING_G = 0.7f
-        /** Total torso rotation over the rep, radians (~35°) */
-        private const val SIT_UP_MIN_TURN = 0.6f
-        /** Share of that rotation around the forearm (arms across the chest turn with the torso) */
-        private const val SIT_UP_MIN_AXIS_SHARE = 0.45f
-        /** Fastest believable torso rotation (rad/s); an arm flick is faster */
-        private const val SIT_UP_MAX_SPIN = 4.0f
-        /** Wrist acceleration besides gravity (m/s², ~0.6 g): the wrist rides on the chest */
-        private const val SIT_UP_MAX_MOVE = 6.0f
-        /** Forearm across the chest stays level: gravity along it at most this, on average
-         *  (~0.6 g = tilted under ~37°). A raised hand points the forearm up. */
-        private const val SIT_UP_MAX_FOREARM_G = 0.6f
 
         // Jumps also come in a series: a lone jump-like movement waits for a second one.
         // Reset drills (broad jumps "then walk back", vertical jumps "land and reset") take
@@ -594,6 +599,15 @@ class WorkoutSensorTracker(private val sensorManager: SensorManager?) {
     fun noteWristBlip() { wristBlips += 1 }
 
     /**
+     * The heart-rate sensor still feels a pulse: a reliable reading in the last few seconds
+     * and no "no contact" from the sensor. A watch really taken off loses it within a couple
+     * of seconds; the off-body sensor alone also reads "off" when a loose strap lifts off a
+     * slim wrist during jumps.
+     */
+    fun pulseStillFelt(now: Long = clock()): Boolean =
+        !hrNoContact && hrLastReliableAt > 0L && now - hrLastReliableAt < HR_CONTACT_FRESH_MS
+
+    /**
      * Times the heart rate changed in a way one person's heart doesn't (a sudden jump, or a
      * signal gap after which it came back clearly different). The phone asks for an
      * identity check when this goes up.
@@ -612,6 +626,13 @@ class WorkoutSensorTracker(private val sensorManager: SensorManager?) {
      * hard sprints on a loose strap, so the lock waits longer before trusting it.
      */
     val hasOffBodySensor: Boolean get() = offBodySensorSaysOn != null
+
+    /**
+     * The heart-rate sensor is running. False when the watch has none, or the heart-rate
+     * permission wasn't granted: Wear OS 6 asks for "heart rate" separately from body sensors,
+     * and without it the sensor gives nothing (the phone showed "--", pilot 2026-11-30).
+     */
+    var heartRateSensorOn by mutableStateOf(false); private set
 
     fun lockWearer(why: String) {
         wearerLocked = true
@@ -644,6 +665,10 @@ class WorkoutSensorTracker(private val sensorManager: SensorManager?) {
     private var drillHrSum = 0L
     private var drillHrCount = 0
     private var drillHrMax = 0
+
+    /** Jumps (or reps) counted in the current drill, for its sets × reps. */
+    fun drillCount(countsJumps: Boolean): Int =
+        if (countsJumps) max(0, jumps - drillStartJumps) else max(0, reps - drillStartReps)
 
     /** Starts a new drill segment from the current totals. */
     fun markDrillStart() {
@@ -1079,11 +1104,13 @@ class WorkoutSensorTracker(private val sensorManager: SensorManager?) {
         }
 
         hasHrSensor = false
+        heartRateSensorOn = false
         sm.getDefaultSensor(Sensor.TYPE_HEART_RATE)?.let {
             hasHrSensor = true
-            register(sm, HeartRateListener(), it, SensorManager.SENSOR_DELAY_NORMAL)
-            running += "HR"
+            heartRateSensorOn = register(sm, HeartRateListener(), it, SensorManager.SENSOR_DELAY_NORMAL)
+            if (heartRateSensorOn) running += "HR"
         }
+        if (!heartRateSensorOn) Log.w(TAG, "Heart-rate sensor not running (permission not granted?)")
 
         (sm.getDefaultSensor(Sensor.TYPE_LOW_LATENCY_OFFBODY_DETECT, true)
             ?: sm.getDefaultSensor(Sensor.TYPE_LOW_LATENCY_OFFBODY_DETECT))?.let {
@@ -1153,13 +1180,17 @@ class WorkoutSensorTracker(private val sensorManager: SensorManager?) {
         completed: Boolean = false,
         why: String? = null,
         /** Time spent in the current drill (rests and pauses excluded); -1 = not known */
-        drillSecs: Int = -1
+        drillSecs: Int = -1,
+        /** Sets finished in the current drill (drills with sets × reps); -1 = not sent */
+        setsDone: Int = -1,
+        /** "Set done" taps in the current drill (sets the watch can't count); -1 = not sent */
+        setTaps: Int = -1
     ): String = String.format(
         Locale.US,
-        "{\"sid\":%s,\"secs\":%d,\"dsecs\":$drillSecs,\"steps\":%d,\"meters\":%.1f,\"jumps\":%d,\"reps\":%d,\"bpm\":%d,\"moving\":%b,\"paused\":%b," +
+        "{\"sid\":%s,\"secs\":%d,\"dsecs\":$drillSecs,\"sd\":$setsDone,\"st\":$setTaps,\"steps\":%d,\"meters\":%.1f,\"jumps\":%d,\"reps\":%d,\"bpm\":%d,\"moving\":%b,\"paused\":%b," +
             "\"drill\":%d,\"load\":%.1f,\"spd\":%.1f,\"cad\":%d,\"prof\":\"%s\",\"onBody\":%b,\"completed\":%b,\"why\":%s," +
             "\"lock\":%b,\"lockWhy\":%s,\"blip\":%d,\"hrj\":%d,\"jrej\":%d," +
-            "\"acc\":%d,\"bspd\":%.1f,\"pit\":%d,\"rol\":%d,\"ori\":[%d,%d,%d,%d]}",
+            "\"acc\":%d,\"bspd\":%.1f,\"pit\":%d,\"rol\":%d,\"ori\":[%d,%d,%d,%d],\"hro\":$heartRateSensorOn}",
         sid?.let { JSONObject.quote(it) } ?: "null", secs, steps, meters, jumps, reps, heartRate, isMoving, isPaused,
         drill, playerLoad, speedKmh(), cadenceSpm().toInt(), profile.key, onBody, completed,
         why?.let { JSONObject.quote(it) } ?: "null",
@@ -1174,9 +1205,13 @@ class WorkoutSensorTracker(private val sensorManager: SensorManager?) {
         sensor: Sensor,
         period: Int,
         maxLatencyUs: Int = 0
-    ) {
-        if (sm.registerListener(listener, sensor, period, maxLatencyUs)) listeners += listener
-        else Log.w(TAG, "Could not register ${sensor.name}")
+    ): Boolean {
+        if (sm.registerListener(listener, sensor, period, maxLatencyUs)) {
+            listeners += listener
+            return true
+        }
+        Log.w(TAG, "Could not register ${sensor.name}")
+        return false
     }
 
     /**
@@ -1289,9 +1324,6 @@ class WorkoutSensorTracker(private val sensorManager: SensorManager?) {
         private var repSpinPeak = 0f
         private var repMovePeak = 0f
         private var moveSmooth = 0f
-        // Sit-ups: most gravity into the watch face seen lately (lying back), fading slowly
-        // (~0.05 g/s) so it covers the whole rep whichever end of it lying back is
-        private var repFacePeak = 0f
         private var lastRepAt = 0L
         // The last rep's size (reps held until the set shows its rhythm: tracker's heldReps)
         private var lastRepSize = 0f
@@ -1373,8 +1405,21 @@ class WorkoutSensorTracker(private val sensorManager: SensorManager?) {
                 refreshJumps()
             }
             if (countReps) {
-                detectRep(x, y, z, magnitude, now)
+                if (repStyle == RepStyle.SIT_UP) {
+                    if (sitUps.onSample(now, x, y, z, gyroX, gyroY, gyroZ, hasGyro)) {
+                        acceptRep(RepStyle.SIT_UP.name, now, sitUps.lastTurnDeg, RepStyle.SIT_UP.maxRepMs)
+                    }
+                } else {
+                    detectRep(x, y, z, magnitude, now)
+                }
                 // A rep held until the set shows its rhythm shows at once (no-op when unchanged)
+                refreshReps()
+            }
+            // Zig-zag shuffle: each cone reached is one rep
+            if (countCones) {
+                if (cones.onSample(now, x, y, z, gyroX, gyroY, gyroZ, hasGyro)) {
+                    acceptRep("CONE", now, 0f, CONE_MAX_GAP_MS)
+                }
                 refreshReps()
             }
         }
@@ -1385,6 +1430,8 @@ class WorkoutSensorTracker(private val sensorManager: SensorManager?) {
             jumpDetector.reset()
             repPrimed = false
             accArmed = false
+            sitUps.reset()
+            cones.reset()
         }
 
         private fun detectRep(x: Float, y: Float, z: Float, magnitude: Float, now: Long) {
@@ -1442,7 +1489,6 @@ class WorkoutSensorTracker(private val sensorManager: SensorManager?) {
             val threshold = max(style.minSwing, 0.5f * sqrt(swingVar[repAxis]))
             // Wrist acceleration besides gravity, lightly smoothed (sensor noise ~0.05 g)
             moveSmooth += (dt / (0.05f + dt)) * (abs(magnitude - GRAVITY) - moveSmooth)
-            repFacePeak = max(abs(smooth[2]) / GRAVITY, repFacePeak - 0.05f * dt)
             if (repArmed) {
                 if (pushUp) { if (tilt < repLow) repLow = tilt } else if (swing < repLow) repLow = swing
                 if (magnitude > repImpact) repImpact = magnitude
@@ -1490,7 +1536,6 @@ class WorkoutSensorTracker(private val sensorManager: SensorManager?) {
                 // Jumping jacks / burpees without the feet landing: only the arms moved
                 style.needsImpact && repImpact < REP_IMPACT -> "no landing ${"%.1f".format(repImpact / GRAVITY)}g"
                 style == RepStyle.PUSH_UP -> pushUpProblem()
-                style == RepStyle.SIT_UP -> sitUpProblem(size)
                 else -> null
             }
             if (why != null) {
@@ -1499,8 +1544,22 @@ class WorkoutSensorTracker(private val sensorManager: SensorManager?) {
                 if (heldReps > 0) heldReps = 0
                 return
             }
+            acceptRep(style.name, now, size, style.maxRepMs)
+        }
+
+        /**
+         * A movement that passed its checks ([kind]: a rep style, or "CONE"): counted once it's
+         * part of a regular set. [size] compares it with the last one (0 = not compared); a gap
+         * over [maxGapMs] since the last one starts a new set.
+         */
+        private fun acceptRep(kind: String, now: Long, size: Float, maxGapMs: Long) {
+            if (lastRepAt > 0L && now - lastRepAt > maxGapMs) {
+                // The set stopped: reps still held were lone movements
+                heldReps = 0
+                lastRepSize = 0f
+            }
             // Much bigger or smaller than the last one: a different movement, start over
-            if (lastRepSize > 0f && (size > lastRepSize * REP_MAX_SIZE_RATIO || size * REP_MAX_SIZE_RATIO < lastRepSize)) {
+            if (size > 0f && lastRepSize > 0f && (size > lastRepSize * REP_MAX_SIZE_RATIO || size * REP_MAX_SIZE_RATIO < lastRepSize)) {
                 note("rep_reset", "Rep size ${"%.1f".format(size)} vs ${"%.1f".format(lastRepSize)}: new set (${heldReps.coerceAtLeast(0)} held not counted)")
                 heldReps = 0
             }
@@ -1509,37 +1568,17 @@ class WorkoutSensorTracker(private val sensorManager: SensorManager?) {
             if (heldReps < 0) {
                 // The set's rhythm is established: each further rep counts right away
                 confirmedReps += 1
-                note("rep_count", "Rep counted ($style, size ${"%.1f".format(size)}, total $confirmedReps)")
+                note("rep_count", "Rep counted ($kind, size ${"%.1f".format(size)}, total $confirmedReps)")
                 return
             }
             heldReps += 1
             if (heldReps >= REP_STREAK_TO_COUNT) {
                 confirmedReps += heldReps
-                note("rep_count", "Set established ($style): $heldReps reps counted (total $confirmedReps)")
+                note("rep_count", "Set established ($kind): $heldReps reps counted (total $confirmedReps)")
                 heldReps = -1
             } else {
-                note("rep_held", "Rep held ($style, size ${"%.1f".format(size)}): $heldReps of $REP_STREAK_TO_COUNT")
+                note("rep_held", "Rep held ($kind, size ${"%.1f".format(size)}): $heldReps of $REP_STREAK_TO_COUNT")
             }
-        }
-
-        /** Why this doesn't look like a sit-up (torso lifting from lying back), or null if it does. */
-        private fun sitUpProblem(size: Float): String? = when {
-            size < SIT_UP_MIN_SIZE ->
-                "tilt only ${"%.1f".format(size)} m/s² (torso didn't lift)"
-            repFacePeak < SIT_UP_MIN_LYING_G ->
-                "never lay back (${"%.2f".format(repFacePeak)} g into the face)"
-            repForearmSum / max(1, repSamples) > SIT_UP_MAX_FOREARM_G ->
-                "forearm not across the chest (${"%.2f".format(repForearmSum / max(1, repSamples))} g): hand raised"
-            repMovePeak > SIT_UP_MAX_MOVE ->
-                "wrist moved ${"%.1f".format(repMovePeak)} m/s² (arm swung, not the torso)"
-            !hasGyro -> null
-            repTurn < SIT_UP_MIN_TURN ->
-                "turned only ${"%.2f".format(repTurn)} rad"
-            repTwist / repTurn < SIT_UP_MIN_AXIS_SHARE ->
-                "turned the wrong way (${"%.0f".format(100 * repTwist / repTurn)}% with the torso)"
-            repSpinPeak > SIT_UP_MAX_SPIN ->
-                "spun ${"%.1f".format(repSpinPeak)} rad/s (flick, not a sit-up)"
-            else -> null
         }
 
         /** Why this doesn't look like a push-up with the hand on the floor, or null if it does. */

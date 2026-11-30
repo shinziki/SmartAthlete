@@ -139,6 +139,15 @@ class JumpDetector {
         /** ...a push-off from this long (shorter legs extend faster) */
         private const val IN_PLACE_MIN_PUSH_MS = 100L
         /**
+         * ...but a jump in place must really leave the ground: the wrist truly weightless
+         * (< ~0.6 g) for at least this long in all. Faking a jump squat (squat, rise onto the
+         * toes, swing the arms up, no take-off) passed the loose arm-swing flight with almost
+         * none of it (0-80 ms) and a soft landing (pilot 2026-11-30). Real jumps in the pilot
+         * recordings show 190-350 ms (real jump squats, 2026-11-26), fakes 0-80 ms.
+         * Applied with [needsClearTakeoff].
+         */
+        private const val IN_PLACE_MIN_WEIGHTLESS_MS = 120f
+        /**
          * Tuck jumps: hands meeting the knees in the air jolt the wrist to ~1.4-1.8 g. That's
          * still the flight; only a harder reading (a foot strike: 2.2-10 g recorded) lands it.
          */
@@ -190,6 +199,9 @@ class JumpDetector {
     /** Flight samples truly light (< [FREEFALL]), whatever [light] the drill uses, and their time (ms) */
     private var strictSamples = 0
     private var strictMs = 0f
+    /** Longest unbroken stretch of the flight under [FREEFALL] (ms), and the one under way */
+    private var strictRunMs = 0f
+    private var strictRunNow = 0f
     private var spinSum = 0f
     /** Total wrist turn during the flight (rad), from gyroscope speed × time */
     private var turn = 0f
@@ -258,6 +270,12 @@ class JumpDetector {
      * and skater jumps, whose arm-swing fakes the stricter landing check catches.
      */
     var inPlace = false
+    /**
+     * Jump squats, vertical and countermovement jumps: the wrist must be truly weightless for
+     * [IN_PLACE_MIN_WEIGHTLESS_MS], so a squat with an arm swing that never leaves the ground
+     * isn't counted. Not tuck or star jumps: hands to knees / arms flung out break up the flight.
+     */
+    var needsClearTakeoff = false
 
     // "In the air" levels and shortest flight for the current drill
     private val light: Float get() = if (armSwing) ARM_SWING_LIGHT else FREEFALL
@@ -331,6 +349,8 @@ class JumpDetector {
         weightlessSamples = 1
         strictSamples = 0
         strictMs = 0f
+        strictRunMs = 0f
+        strictRunNow = 0f
         spinSum = spin
         turn = 0f
     }
@@ -383,6 +403,10 @@ class JumpDetector {
                         if (magnitude < FREEFALL) {
                             strictSamples++
                             strictMs += dt * 1000f
+                            strictRunNow += dt * 1000f
+                            if (strictRunNow > strictRunMs) strictRunMs = strictRunNow
+                        } else {
+                            strictRunNow = 0f
                         }
                         if (magnitude < light) {
                             weightlessSamples++
@@ -471,7 +495,7 @@ class JumpDetector {
             (if (plyometric) "[plyo contact=${flightContactMs}ms rise=${landingRiseMs()}ms" +
                 (if (soft) " soft" else "") + (if (flightAfterDrop) " after-drop" else "") + "] " else "") +
             "flight=${flightMs}ms light=${weightlessSamples}/${flightSamples} push=${"%.2f".format(pushSpeed)}m/s " +
-                "${pushMs}ms${if (armSwing) " pushSpin=${"%.1f".format(pushSpin)} strict=$strictSamples" else ""} land=${"%.1f".format(landingPeak / G)}g absorb=${absorbMs}ms " +
+                "${pushMs}ms${if (armSwing) " pushSpin=${"%.1f".format(pushSpin)} strict=$strictSamples" else ""} strictMs=${strictMs.toInt()} strictRun=${strictRunMs.toInt()} land=${"%.1f".format(landingPeak / G)}g absorb=${absorbMs}ms " +
                 "spin=${"%.1f".format(spinSum / max(1, flightSamples))} turn=${"%.2f".format(turn)} -> " +
                 when (verdict) {
                     Verdict.JUMP -> "JUMP"
@@ -514,6 +538,9 @@ class JumpDetector {
         soft = plyometric && allowSoftLanding && landingPeak < LANDING_PEAK && landingPeak >= BOX_LANDING_PEAK
         val why = when {
             pushMs < minPushMs -> "push only ${pushMs}ms (arm flick, not legs)"
+            // A jump in place must really leave the ground (tuck jumps are judged on their own rules)
+            needsClearTakeoff && strictMs < IN_PLACE_MIN_WEIGHTLESS_MS ->
+                "weightless only ${strictMs.toInt()}ms (didn't leave the ground)"
             // Arm-swing drills accept a looser flight; when the flight wasn't truly weightless
             // (as a jump in place must be), the push must be the legs'. Bounds toward the
             // watch side drive that arm hard at the push but then fly cleanly.

@@ -19,6 +19,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -76,10 +77,47 @@ data class DrillItem(
     /** Sensor profile key resolved by the phone for this workout */
     val profile: String? = null,
     /** Rest after this drill (s) as the coach set it; null = [REST_BETWEEN_DRILLS_SECONDS] */
-    val restSeconds: Int? = null
+    val restSeconds: Int? = null,
+    /** Sets × reps: this many sets of [repsPerSet], with [setRestSeconds] between them */
+    val sets: Int = 0,
+    val repsPerSet: Int = 0,
+    val setRestSeconds: Int = 0
 ) {
     /** Rest before the next drill, in seconds (0 = straight on). */
     val restAfter: Int get() = restSeconds ?: REST_BETWEEN_DRILLS_SECONDS
+    /** Done one set at a time (3 × 10 = three sets of 10, not one count to 30) */
+    val hasSets: Boolean get() = sets > 0 && repsPerSet > 0
+    /** Its count is jumps (Jumping / Plyometrics), otherwise reps */
+    val countsJumps: Boolean get() = category == "Jumping" || category == "Plyometrics"
+    /**
+     * Sets the watch can't count (Warm-up, Running, Agility, Cool-down): the athlete taps
+     * "SET DONE" after each set. Strength reps and jumps are counted, as before.
+     */
+    val setsByHand: Boolean get() = hasSets && !(countsJumps || category == "Strength" || countsCones)
+    /** Zig-zag shuffle: its reps are cones reached (ConeShuffleDetector) */
+    val countsCones: Boolean get() = com.example.smartathlete.tracking.ConeShuffleDetector.appliesTo(name)
+    /** What a rep is called on screen */
+    val countUnit: String get() = when { countsJumps -> "jumps"; countsCones -> "cones"; else -> "reps" }
+}
+
+/** Sets finished in the current drill, and where the current set's count started. */
+class SetProgress {
+    /** The drill this belongs to (-1 = none yet) */
+    var drillIndex = -1
+    var done by mutableIntStateOf(0)
+    var base by mutableIntStateOf(0)
+    /** The current rest is between two sets (the same drill continues after it) */
+    var restIsSet by mutableStateOf(false)
+    /** "SET DONE" taps in this drill (sets the watch can't count): each is one full set */
+    var taps by mutableIntStateOf(0)
+
+    fun reset(index: Int) {
+        drillIndex = index
+        done = 0
+        base = 0
+        restIsSet = false
+        taps = 0
+    }
 }
 
 data class ActiveSessionData(
@@ -253,6 +291,8 @@ class SessionClock {
     var restCarryMs = 0L
     /** When the watch was seen off the wrist (0 = on the wrist) */
     var offWristSince = 0L
+    /** The heart-rate sensor lost the pulse while the watch read off the wrist */
+    var pulseLostWhileOff = false
     /** The drill [drillMs] belongs to (-1 = none yet) */
     var drillIndex = -1
 }
@@ -267,13 +307,30 @@ private const val MAX_TICK_GAP_MS = 6 * 60 * 60 * 1000L
  * drill's own rest is used ([DrillItem.restAfter]).
  */
 private const val REST_BETWEEN_DRILLS_SECONDS = 180
+private const val SESSION_READY_CHANNEL = "session_ready"
+/** Wear OS 6 (Android 16) heart-rate permission (android.health.connect.HealthPermissions) */
+private const val HEART_RATE_PERMISSION = "android.permission.health.READ_HEART_RATE"
+private const val SESSION_READY_NOTIFICATION_ID = 4102
+/** "Time to start" alerts: this many, this far apart, until the athlete starts. */
+private const val START_ALERTS = 5
+private const val START_ALERT_EVERY_MS = 60_000L
 /** How long the phone must be gone before the watch follows the session plan itself. */
 private const val PHONE_GONE_MS = 10_000L
 /**
- * Off the wrist this long during a session locks the watch until the phone re-verifies:
- * half a second, so the watch can't be moved quickly to someone else's wrist.
+ * Off the wrist during a session locks the watch until the phone re-verifies. With an
+ * off-body sensor: it reads "off" AND the heart-rate sensor has lost the pulse for this
+ * long. Moving the watch to someone else's wrist takes longer than that, and their pulse
+ * is a different one (the heart-rate continuity check). Half a second on the off-body
+ * sensor alone locked watches that were never taken off: a loose strap lifting off a slim
+ * wrist during jumps reads "off" for a moment (pilot 2026-11-29).
  */
-private const val OFF_WRIST_LOCK_MS = 500L
+private const val OFF_WRIST_LOCK_MS = 2_000L
+/** The off-body sensor reads "off" this long even though a pulse is still felt: locked anyway. */
+private const val OFF_WRIST_LOCK_SENSOR_ONLY_MS = 10_000L
+/** Shorter "off" readings with the pulse felt throughout aren't a removal at all. */
+private const val WRIST_BLIP_SENSOR_ONLY_MS = 3_000L
+/** Waiting to start: the off-body sensor reads "off" this long before the hand-over is dropped. */
+private const val ARMED_OFF_WRIST_MS = 3_000L
 /**
  * Watches without an off-body sensor only know wrist contact from the heart-rate sensor,
  * which blinks out mid-sprint: there, half a second without contact asks for an identity
@@ -493,6 +550,12 @@ class MainActivity : ComponentActivity() {
             playTone(android.media.ToneGenerator.TONE_CDMA_ABBR_ALERT, 1_000)
         }
 
+        /** Time to start the session handed to the watch: three long pulses and a beep. */
+        fun triggerSessionStartAlert(context: Context) {
+            vibratePattern(context, longArrayOf(0, 700, 250, 700, 250, 700))
+            playTone(android.media.ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 900)
+        }
+
         /** Rest between drills has started: two firm pulses and a double beep. */
         fun triggerRestStartAlert(context: Context) {
             vibratePattern(context, longArrayOf(0, 400, 200, 400))
@@ -533,7 +596,10 @@ class MainActivity : ComponentActivity() {
                                 durationMinutes = itemObj.optInt("durationMinutes", 10),
                                 category = itemObj.optString("category", "Drill"),
                                 profile = itemObj.optString("profile").takeIf { it.isNotBlank() },
-                                restSeconds = itemObj.optInt("rest", -1).takeIf { it >= 0 }
+                                restSeconds = itemObj.optInt("rest", -1).takeIf { it >= 0 },
+                                sets = itemObj.optInt("sets", 0).coerceAtLeast(0),
+                                repsPerSet = itemObj.optInt("reps", 0).coerceAtLeast(0),
+                                setRestSeconds = itemObj.optInt("srest", 0).coerceAtLeast(0)
                             )
                         )
                     }
@@ -628,6 +694,52 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * "Time to start" notification: buzzes and opens the app over the watch face (full-screen
+     * intent), so the athlete sees the Start screen even if SmartLit wasn't on screen.
+     */
+    fun showSessionReadyNotification(title: String) {
+        try {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+            if (nm.getNotificationChannel(SESSION_READY_CHANNEL) == null) {
+                nm.createNotificationChannel(
+                    android.app.NotificationChannel(
+                        SESSION_READY_CHANNEL, "Session start", android.app.NotificationManager.IMPORTANCE_HIGH
+                    ).apply {
+                        enableVibration(true)
+                        vibrationPattern = longArrayOf(0, 700, 250, 700, 250, 700)
+                    }
+                )
+            }
+            val open = android.app.PendingIntent.getActivity(
+                this, 1,
+                android.content.Intent(this, MainActivity::class.java)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT
+            )
+            val notification = android.app.Notification.Builder(this, SESSION_READY_CHANNEL)
+                .setContentTitle("Time to start")
+                .setContentText("$title · tap to start on your watch")
+                .setSmallIcon(com.example.smartathlete.R.mipmap.ic_launcher)
+                .setCategory(android.app.Notification.CATEGORY_ALARM)
+                .setContentIntent(open)
+                .setFullScreenIntent(open, true)
+                .setAutoCancel(true)
+                .build()
+            nm.notify(SESSION_READY_NOTIFICATION_ID, notification)
+        } catch (e: Exception) {
+            // No notification permission: the vibration and the Start screen still come
+            Log.w(TAG, "Could not show the start notification: ${e.message}")
+        }
+    }
+
+    fun cancelSessionReadyNotification() {
+        try {
+            (getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager)
+                .cancel(SESSION_READY_NOTIFICATION_ID)
+        } catch (_: Exception) {}
+    }
+
     /** Full brightness now (touch, crown, drill change, session end); dims again later. */
     fun wakeScreen() {
         setScreenBrightness(WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE)
@@ -657,12 +769,35 @@ class MainActivity : ComponentActivity() {
     }
 
     private var hasPermissions by mutableStateOf(false)
+
+    /**
+     * Heart-rate permission for this Android version. Wear OS 6 (Android 16) replaced "body
+     * sensors" with a separate "heart rate" permission: asking only for body sensors left
+     * the heart-rate sensor off on updated watches.
+     */
+    private fun heartRatePermissions(): List<String> =
+        if (Build.VERSION.SDK_INT >= 36) listOf(HEART_RATE_PERMISSION)
+        else listOf(Manifest.permission.BODY_SENSORS)
+
+    /** Granted now (also re-checked when the app comes back, e.g. from Settings). */
+    private var heartRateAllowed by mutableStateOf(true)
+
+    private fun checkHeartRateAllowed(): Boolean = heartRatePermissions().all {
+        ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED
+    }
+
+    override fun onResume() {
+        super.onResume()
+        heartRateAllowed = checkHeartRateAllowed()
+    }
     private var hasBlePermissions by mutableStateOf(false)
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
-        hasPermissions = permissions.values.all { it }
+        // Notifications are optional: the app works without them
+        hasPermissions = permissions.filterKeys { it != Manifest.permission.POST_NOTIFICATIONS }.values.all { it }
+        heartRateAllowed = checkHeartRateAllowed()
         hasBlePermissions = checkBlePermissions()
     }
 
@@ -791,6 +926,7 @@ class MainActivity : ComponentActivity() {
             var phoneConnected by remember { mutableStateOf(bleManager.isPhoneConnected()) }
             var phoneLostAt by remember { mutableStateOf(SystemClock.elapsedRealtime()) }
             var restRemaining by remember { mutableIntStateOf(0) }
+            val setProgress = remember { SetProgress() }
             // ─── Unlink ───
             /** Back to pairing mode. [noticeForPhone]: the phone didn't confirm; tell it later. */
             fun unlinkWatch(noticeForPhone: Boolean) {
@@ -863,6 +999,33 @@ class MainActivity : ComponentActivity() {
                     lastPingMessage = why
                     handOverNotice = why
                 }
+            }
+
+            // The Start screen for the session handed over ("Later" hides it until the start time)
+            var armedScreenHidden by remember { mutableStateOf(false) }
+            // At the start time: buzz, beep, notification (opens the app over the watch face)
+            // and the Start screen, again every minute a few times until the athlete starts.
+            // Before, nothing happened at the start time: the watch sat on its home screen
+            // with a Start button lower down the list (pilot 2026-11-30).
+            LaunchedEffect(armedSession?.sid, armedSession?.startsAt) {
+                val armed = armedSession ?: run {
+                    cancelSessionReadyNotification()
+                    return@LaunchedEffect
+                }
+                armedScreenHidden = false
+                val wait = armed.startsAt - System.currentTimeMillis()
+                if (wait > 0) delay(wait)
+                repeat(START_ALERTS) {
+                    if (armedSession?.sid != armed.sid || activeSessionState != null) return@LaunchedEffect
+                    armedScreenHidden = false
+                    wakeScreen()
+                    triggerSessionStartAlert(context)
+                    showSessionReadyNotification(armed.title)
+                    delay(START_ALERT_EVERY_MS)
+                }
+            }
+            LaunchedEffect(activeSessionState != null) {
+                if (activeSessionState != null) cancelSessionReadyNotification()
             }
 
             // ─── End of session ───
@@ -1047,7 +1210,7 @@ class MainActivity : ComponentActivity() {
             }
 
             // Switch sensors whenever the workout's profile changes; totals carry over
-            DisposableEffect(isTracking, currentProfile) {
+            DisposableEffect(isTracking, currentProfile, heartRateAllowed) {
                 if (isTracking) tracker.start(currentProfile)
                 onDispose { tracker.stop() }
             }
@@ -1078,9 +1241,19 @@ class MainActivity : ComponentActivity() {
                     return
                 }
                 if (!tracker.onBody) {
-                    if (sessionClock.offWristSince == 0L) sessionClock.offWristSince = now
-                    val limit = if (tracker.hasOffBodySensor) OFF_WRIST_LOCK_MS else OFF_WRIST_LOCK_HR_ONLY_MS
-                    if (now - sessionClock.offWristSince >= limit) {
+                    if (sessionClock.offWristSince == 0L) {
+                        sessionClock.offWristSince = now
+                        sessionClock.pulseLostWhileOff = false
+                    }
+                    val offFor = now - sessionClock.offWristSince
+                    val pulseFelt = tracker.pulseStillFelt()
+                    if (!pulseFelt) sessionClock.pulseLostWhileOff = true
+                    val takenOff = if (tracker.hasOffBodySensor) {
+                        (offFor >= OFF_WRIST_LOCK_MS && !pulseFelt) || offFor >= OFF_WRIST_LOCK_SENSOR_ONLY_MS
+                    } else {
+                        offFor >= OFF_WRIST_LOCK_HR_ONLY_MS
+                    }
+                    if (takenOff) {
                         sessionClock.offWristSince = 0L
                         tracker.lockWearer("off_wrist")
                         Log.d(TAG, "Watch off the wrist during session -> locked")
@@ -1088,13 +1261,19 @@ class MainActivity : ComponentActivity() {
                         triggerGeofenceWarningVibration(context)
                         // Tell the phone at once rather than at the next tick
                         bleManager.sendLiveTelemetry(
-                            tracker.telemetryJson(elapsedSeconds, isSessionPaused, currentDrillIndex, activeSessionState?.sid, drillSecs = drillSeconds)
+                            tracker.telemetryJson(elapsedSeconds, isSessionPaused, currentDrillIndex, activeSessionState?.sid, drillSecs = drillSeconds, setsDone = if (setProgress.drillIndex == currentDrillIndex) setProgress.done else -1, setTaps = if (setProgress.drillIndex == currentDrillIndex) setProgress.taps else -1)
                         )
                     }
                 } else if (sessionClock.offWristSince != 0L) {
                     val offFor = now - sessionClock.offWristSince
                     sessionClock.offWristSince = 0L
-                    if (tracker.hasOffBodySensor || offFor >= WRIST_BLIP_HR_ONLY_MS) {
+                    // A pulse felt the whole time and a short "off": the strap lifted, not a removal
+                    val blip = if (tracker.hasOffBodySensor) {
+                        sessionClock.pulseLostWhileOff || offFor >= WRIST_BLIP_SENSOR_ONLY_MS
+                    } else {
+                        offFor >= WRIST_BLIP_HR_ONLY_MS
+                    }
+                    if (blip) {
                         tracker.noteWristBlip()
                         Log.d(TAG, "Brief removal from the wrist (${offFor}ms) -> phone will check identity")
                     }
@@ -1168,6 +1347,7 @@ class MainActivity : ComponentActivity() {
                     drillTrack.activeMs = 0L
                     drillTrack.hadGap = !phoneConnected
                     tracker.markDrillStart()
+                    setProgress.reset(currentDrillIndex)
                 }
             }
 
@@ -1236,13 +1416,27 @@ class MainActivity : ComponentActivity() {
                 val sm = sensorManager
                 val sensor = sm?.getDefaultSensor(Sensor.TYPE_LOW_LATENCY_OFFBODY_DETECT, true)
                     ?: sm?.getDefaultSensor(Sensor.TYPE_LOW_LATENCY_OFFBODY_DETECT)
+                // Dropped only when it stays "off" for a few seconds: a strap lifting for a moment
+                // isn't the watch being taken off
+                val handler = Handler(Looper.getMainLooper())
+                val dropHandOver = Runnable {
+                    if (armedSession != null && activeSessionState == null) {
+                        disarmSession("Watch was taken off. Open the session on your phone and ping the watch to start from it again.")
+                        wakeScreen()
+                        triggerGeofenceWarningVibration(context)
+                    }
+                }
+                var offPending = false
                 val listener = object : SensorEventListener {
                     override fun onSensorChanged(event: SensorEvent) {
-                        if (event.values[0] == 0f) runOnUiThread {
-                            if (armedSession != null && activeSessionState == null) {
-                                disarmSession("Watch was taken off. Open the session on your phone and ping the watch to start from it again.")
-                                wakeScreen()
-                                triggerGeofenceWarningVibration(context)
+                        val off = event.values[0] == 0f
+                        runOnUiThread {
+                            if (off && !offPending) {
+                                offPending = true
+                                handler.postDelayed(dropHandOver, ARMED_OFF_WRIST_MS)
+                            } else if (!off && offPending) {
+                                offPending = false
+                                handler.removeCallbacks(dropHandOver)
                             }
                         }
                     }
@@ -1251,7 +1445,10 @@ class MainActivity : ComponentActivity() {
                 if (watchArmedOnly && sm != null && sensor != null) {
                     sm.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_NORMAL)
                 }
-                onDispose { sm?.unregisterListener(listener) }
+                onDispose {
+                    sm?.unregisterListener(listener)
+                    handler.removeCallbacks(dropHandOver)
+                }
             }
             // While tracking (not the countdown), dim when idle instead of full brightness
             val dimDuringSession = sessionRunning && !isCountdownActive
@@ -1259,6 +1456,14 @@ class MainActivity : ComponentActivity() {
                 setDimWhenIdle(dimDuringSession)
                 onDispose {}
             }
+            /** Jumps / reps counted in the current drill. */
+            fun currentDrillCount(): Int {
+                val d = activeSessionState?.drills?.getOrNull(currentDrillIndex) ?: return 0
+                // Sets the watch can't count: each "SET DONE" tap is one full set
+                if (d.setsByHand) return if (setProgress.drillIndex == currentDrillIndex) setProgress.taps * d.repsPerSet else 0
+                return tracker.drillCount(d.countsJumps)
+            }
+
             // Brighten for things the athlete should see: drill change, rest, session end
             LaunchedEffect(currentDrillIndex, restRemaining > 0, completedTitle) {
                 wakeScreen()
@@ -1277,7 +1482,7 @@ class MainActivity : ComponentActivity() {
             // restart for them, so the clock never loses the part-second it was in)
             LaunchedEffect(isSessionPaused) {
                 if (!isCountdownActive && activeSessionState != null) {
-                    bleManager.sendLiveTelemetry(tracker.telemetryJson(elapsedSeconds, isSessionPaused, currentDrillIndex, activeSessionState?.sid, drillSecs = drillSeconds))
+                    bleManager.sendLiveTelemetry(tracker.telemetryJson(elapsedSeconds, isSessionPaused, currentDrillIndex, activeSessionState?.sid, drillSecs = drillSeconds, setsDone = if (setProgress.drillIndex == currentDrillIndex) setProgress.done else -1, setTaps = if (setProgress.drillIndex == currentDrillIndex) setProgress.taps else -1))
                 }
             }
 
@@ -1286,7 +1491,7 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(isCountdownActive, activeSessionState) {
                 if (!isCountdownActive && activeSessionState != null) {
                     // Send initial telemetry immediately
-                    bleManager.sendLiveTelemetry(tracker.telemetryJson(elapsedSeconds, isSessionPaused, currentDrillIndex, activeSessionState?.sid, drillSecs = drillSeconds))
+                    bleManager.sendLiveTelemetry(tracker.telemetryJson(elapsedSeconds, isSessionPaused, currentDrillIndex, activeSessionState?.sid, drillSecs = drillSeconds, setsDone = if (setProgress.drillIndex == currentDrillIndex) setProgress.done else -1, setTaps = if (setProgress.drillIndex == currentDrillIndex) setProgress.taps else -1))
                     if (sessionClock.lastTickAt == 0L) sessionClock.lastTickAt = SystemClock.elapsedRealtime()
                     var lastSentAt = 0L
 
@@ -1364,15 +1569,60 @@ class MainActivity : ComponentActivity() {
                         val alone = !phoneConnected && SystemClock.elapsedRealtime() - phoneLostAt > PHONE_GONE_MS
                         if (restTick || restRemaining > 0) {
                             // Rest countdown runs either way (counted down above); with the phone
-                            // there, the phone's RESUME starts the next drill, so only advance
-                            // here when alone
+                            // there, the phone's RESUME starts the next drill (or set), so only
+                            // move on here when alone
                             if (restRemaining == 0 && alone && sess != null) {
                                 triggerHapticVibration(context)
-                                currentDrillIndex += 1
+                                if (setProgress.restIsSet) {
+                                    // Rest between sets over: the next set of the same drill
+                                    setProgress.restIsSet = false
+                                    setProgress.base = currentDrillCount()
+                                } else {
+                                    currentDrillIndex += 1
+                                }
                                 isSessionPaused = false
                             }
                         } else if (alone && sess != null) {
-                            if (!isSessionPaused) {
+                            // Sets × reps, one set at a time, with the coach's rest between sets
+                            // (the phone does the same while it's there). After the last set the
+                            // drill is over, as when its time is up.
+                            val drill = sess.drills.getOrNull(currentDrillIndex)
+                            var setsFinishedDrill = false
+                            if (!isSessionPaused && drill != null && drill.hasSets &&
+                                setProgress.drillIndex == currentDrillIndex && setProgress.done < drill.sets
+                            ) {
+                                val count = currentDrillCount()
+                                if (count - setProgress.base >= drill.repsPerSet) {
+                                    setProgress.done += 1
+                                    setProgress.base = count
+                                    if (setProgress.done >= drill.sets) {
+                                        setsFinishedDrill = true
+                                    } else if (drill.setRestSeconds > 0) {
+                                        triggerRestStartAlert(context)
+                                        setProgress.restIsSet = true
+                                        restRemaining = drill.setRestSeconds
+                                        isSessionPaused = true
+                                    } else {
+                                        triggerHapticVibration(context)
+                                    }
+                                }
+                            }
+                            if (setsFinishedDrill) {
+                                if (currentDrillIndex >= sess.drills.size - 1) {
+                                    finishSession(tellPhone = true)
+                                    continue
+                                }
+                                val rest = drill?.restAfter ?: REST_BETWEEN_DRILLS_SECONDS
+                                if (rest > 0) {
+                                    triggerRestStartAlert(context)
+                                    setProgress.restIsSet = false
+                                    restRemaining = rest
+                                    isSessionPaused = true
+                                } else {
+                                    triggerHapticVibration(context)
+                                    currentDrillIndex += 1
+                                }
+                            } else if (!isSessionPaused) {
                                 val minutes = sess.drills.getOrNull(currentDrillIndex)?.durationMinutes ?: 0
                                 // (The last drill is handled above for both cases)
                                 if (minutes > 0 && drillSeconds >= minutes * 60 && currentDrillIndex < sess.drills.size - 1) {
@@ -1391,7 +1641,7 @@ class MainActivity : ComponentActivity() {
                         }
 
                         // Broadcast synchronized live telemetry packet to mobile phone
-                        bleManager.sendLiveTelemetry(tracker.telemetryJson(elapsedSeconds, isSessionPaused, currentDrillIndex, activeSessionState?.sid, drillSecs = drillSeconds))
+                        bleManager.sendLiveTelemetry(tracker.telemetryJson(elapsedSeconds, isSessionPaused, currentDrillIndex, activeSessionState?.sid, drillSecs = drillSeconds, setsDone = if (setProgress.drillIndex == currentDrillIndex) setProgress.done else -1, setTaps = if (setProgress.drillIndex == currentDrillIndex) setProgress.taps else -1))
                     }
                 }
             }
@@ -1555,10 +1805,28 @@ class MainActivity : ComponentActivity() {
                                     if (w.metrics.isNotEmpty()) zoneMetrics = w.metrics
                                     return@runOnUiThread
                                 }
+                                if (command.startsWith("SET_DONE:")) {
+                                    // A set finished with no rest: the next one counts from here
+                                    command.substringAfter(":").toIntOrNull()?.let {
+                                        setProgress.done = it
+                                        if (setProgress.taps < it) setProgress.taps = it
+                                    }
+                                    setProgress.base = currentDrillCount()
+                                    triggerHapticVibration(context)
+                                    return@runOnUiThread
+                                }
                                 if (command.startsWith("REST:")) {
-                                    // Rest between drills (the phone leads it): paused, shown as resting
+                                    // Rest between drills, or between two sets (the phone leads it):
+                                    // paused, shown as resting. "REST:<secs>:SET:<sets done>"
                                     val alreadyResting = isSessionPaused && restRemaining > 0
-                                    restRemaining = command.substringAfter(":").toIntOrNull()?.coerceAtLeast(0) ?: REST_BETWEEN_DRILLS_SECONDS
+                                    val parts = command.split(":")
+                                    restRemaining = parts.getOrNull(1)?.toIntOrNull()?.coerceAtLeast(0) ?: REST_BETWEEN_DRILLS_SECONDS
+                                    val setsDone = if (parts.getOrNull(2) == "SET") parts.getOrNull(3)?.toIntOrNull() else null
+                                    setProgress.restIsSet = setsDone != null
+                                    if (setsDone != null) {
+                                        setProgress.done = setsDone
+                                        if (setProgress.taps < setsDone) setProgress.taps = setsDone
+                                    }
                                     isSessionPaused = true
                                     // Only when rest starts, not when the phone resends it after a reconnect
                                     if (!alreadyResting && restRemaining > 0) triggerRestStartAlert(context)
@@ -1566,7 +1834,15 @@ class MainActivity : ComponentActivity() {
                                 }
                                 when (command) {
                                     "PAUSE" -> { isSessionPaused = true; restRemaining = 0 }
-                                    "RESUME" -> { isSessionPaused = false; restRemaining = 0 }
+                                    "RESUME" -> {
+                                        // After a rest between sets, the next set counts from here
+                                        if (setProgress.restIsSet) {
+                                            setProgress.restIsSet = false
+                                            setProgress.base = currentDrillCount()
+                                        }
+                                        isSessionPaused = false
+                                        restRemaining = 0
+                                    }
                                     "END" -> finishSession(tellPhone = false)
                                     "NEXT_DRILL" -> {
                                         val total = maxOf(activeSessionState?.drills?.size ?: 0, activeSessionState?.drillCount ?: 0, 1)
@@ -1687,6 +1963,24 @@ class MainActivity : ComponentActivity() {
                         isPaused = isSessionPaused,
                         phoneConnected = phoneConnected,
                         restRemaining = restRemaining,
+                        setRest = setProgress.restIsSet,
+                        setsDone = if (setProgress.drillIndex == currentDrillIndex) setProgress.done else 0,
+                        setCount = if (setProgress.drillIndex == currentDrillIndex) (currentDrillCount() - setProgress.base).coerceAtLeast(0) else 0,
+                        onSetDone = {
+                            // Sets the watch can't count: this set is finished. Alone, the watch
+                            // goes on to the rest itself; with the phone, the phone leads it.
+                            if (setProgress.drillIndex == currentDrillIndex && !isSessionPaused) {
+                                setProgress.taps += 1
+                                triggerHapticVibration(context)
+                            }
+                        },
+                        onSkipSetRest = {
+                            // Next set now (the phone, seeing the watch running, ends its rest too)
+                            setProgress.restIsSet = false
+                            setProgress.base = currentDrillCount()
+                            restRemaining = 0
+                            isSessionPaused = false
+                        },
                         onTogglePause = {
                             isSessionPaused = !isSessionPaused
                             if (!isSessionPaused) restRemaining = 0
@@ -1708,6 +2002,23 @@ class MainActivity : ComponentActivity() {
                         },
                         // End pressed on the watch before the plan finished
                         onEndSession = { finishSession(tellPhone = true, endedEarly = true) }
+                    )
+                } else if (armedSession != null && !armedScreenHidden && completedTitle == null &&
+                    pendingDeviceName == null && pendingUnlinkDeviceName == null
+                ) {
+                    val armed = armedSession!!
+                    ArmedStartScreen(
+                        title = armed.title,
+                        wearerName = armed.wearer?.name ?: wearer?.name,
+                        startsAt = armed.startsAt,
+                        phoneConnected = phoneConnected,
+                        onStart = {
+                            if (System.currentTimeMillis() >= armed.startsAt) {
+                                cancelSessionReadyNotification()
+                                startSessionFromPayload(armed.startPayload)
+                            }
+                        },
+                        onLater = { armedScreenHidden = true }
                     )
                 } else if (completedTitle == null && !syncLater && recordStore.pendingCount > 0 && phoneConnected) {
                     SessionCompleteScreen(
@@ -1825,7 +2136,11 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             needed.add(Manifest.permission.ACTIVITY_RECOGNITION)
         }
-        needed.add(Manifest.permission.BODY_SENSORS)
+        needed.addAll(heartRatePermissions())
+        // "Time to start" alert when the app isn't on screen (optional)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            needed.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
 
         val missing = needed.filter {
             ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
@@ -1844,6 +2159,103 @@ class MainActivity : ComponentActivity() {
         setAppAwake(linked = false, running = false)
         super.onDestroy()
         bleManager.stopServer()
+    }
+}
+
+/**
+ * The session handed to the watch: whose it is, when it starts, and a big Start button once
+ * it's time. Shown in place of the home screen until the session starts.
+ */
+@Composable
+fun ArmedStartScreen(
+    title: String,
+    wearerName: String?,
+    startsAt: Long,
+    phoneConnected: Boolean,
+    onStart: () -> Unit,
+    onLater: () -> Unit
+) {
+    val emeraldGreen = Color(0xFF00A86B)
+    var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(startsAt) {
+        while (System.currentTimeMillis() < startsAt) {
+            delay(1000L)
+            nowMs = System.currentTimeMillis()
+        }
+        nowMs = System.currentTimeMillis()
+    }
+    val canStart = nowMs >= startsAt
+    val startClock = java.text.SimpleDateFormat("h:mm a", java.util.Locale.US).format(java.util.Date(startsAt))
+    val minsLeft = ((startsAt - nowMs + 59_999L) / 60_000L).coerceAtLeast(0L)
+
+    AppScaffold {
+        ScreenScaffold { padding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .padding(horizontal = 14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Text(
+                    text = if (canStart) "TIME TO START" else "SESSION READY",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = emeraldGreen
+                )
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (!wearerName.isNullOrBlank()) {
+                    Text(
+                        text = wearerName,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Button(
+                    onClick = onStart,
+                    enabled = canStart,
+                    colors = ButtonDefaults.buttonColors(containerColor = emeraldGreen, contentColor = Color.White),
+                    modifier = Modifier.fillMaxWidth(0.9f)
+                ) {
+                    Text(
+                        text = if (canStart) "▶ START SESSION" else "Starts $startClock",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Text(
+                    text = when {
+                        !canStart && minsLeft > 0 -> "in $minsLeft min · the watch will buzz"
+                        !phoneConnected -> "Phone not needed · it catches up later"
+                        else -> "Tap to start"
+                    },
+                    style = MaterialTheme.typography.bodyExtraSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+                if (!canStart) {
+                    Text(
+                        text = "Later",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .padding(top = 6.dp)
+                            .clickable(onClick = onLater)
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -1972,6 +2384,14 @@ fun ActiveSessionTrackingScreen(
     isPaused: Boolean,
     phoneConnected: Boolean,
     restRemaining: Int,
+    /** The rest is between two sets of this drill */
+    setRest: Boolean = false,
+    /** Sets finished in this drill, and the count in the current set */
+    setsDone: Int = 0,
+    setCount: Int = 0,
+    onSkipSetRest: () -> Unit = {},
+    /** "SET DONE" tapped (sets the watch can't count) */
+    onSetDone: () -> Unit = {},
     onTogglePause: () -> Unit,
     onNextDrill: () -> Unit,
     onEndSession: () -> Unit
@@ -2067,7 +2487,89 @@ fun ActiveSessionTrackingScreen(
 
                 // Resting: what's next, and start it now without waiting out the rest
                 val nextDrill = sessionData.drills.getOrNull(safeDrillIndex + 1)
-                if (isResting && safeDrillIndex < totalDrills - 1) {
+                // Resting between sets: the next set of this drill
+                if (isResting && setRest) {
+                    item {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.88f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFF172554))
+                                .padding(vertical = 8.dp, horizontal = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    text = "UP NEXT · SET ${(setsDone + 1).coerceAtMost(currentDrill.sets)} OF ${currentDrill.sets}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = restBlue
+                                )
+                                Text(
+                                    text = "${currentDrill.repsPerSet} ${currentDrill.countUnit}",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+                    }
+                    item {
+                        Button(
+                            onClick = onSkipSetRest,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = restBlue,
+                                contentColor = Color(0xFF0B1220)
+                            ),
+                            modifier = Modifier.fillMaxWidth(0.9f)
+                        ) {
+                            Text(
+                                text = "▶ Skip rest · next set",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+
+                // Sets × reps: where the athlete is in the drill
+                if (!isResting && currentDrill.hasSets) {
+                    val allDone = setsDone >= currentDrill.sets
+                    item {
+                        Text(
+                            text = when {
+                                allDone -> "ALL ${currentDrill.sets} SETS DONE"
+                                currentDrill.setsByHand -> "SET ${setsDone + 1}/${currentDrill.sets} · ${currentDrill.repsPerSet} REPS"
+                                else -> "SET ${setsDone + 1}/${currentDrill.sets} · ${setCount.coerceAtMost(currentDrill.repsPerSet)}/${currentDrill.repsPerSet} ${currentDrill.countUnit.uppercase()}"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = emeraldGreen,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                    // The watch can't count these sets: the athlete says when one is finished
+                    if (currentDrill.setsByHand && !allDone && !isPaused) {
+                        item {
+                            Button(
+                                onClick = onSetDone,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = emeraldGreen,
+                                    contentColor = Color.White
+                                ),
+                                modifier = Modifier.fillMaxWidth(0.9f)
+                            ) {
+                                Text(
+                                    text = "✓ SET DONE",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (isResting && !setRest && safeDrillIndex < totalDrills - 1) {
                     item {
                         Box(
                             modifier = Modifier
@@ -2143,7 +2645,11 @@ fun ActiveSessionTrackingScreen(
                             if (show("jumps") && tracker.profile.plyometric) MetricCell(
                                 tracker.groundContactMs.let { if (it > 0) "$it" else "--" }, "CONTACT ms", Color(0xFFF472B6)
                             )
-                            if (tracked.contains("heartRate")) MetricCell(tracker.heartRate.let { if (it > 0) "$it" else "--" }, "BPM", Color(0xFFFF6B6B))
+                            if (tracked.contains("heartRate")) MetricCell(
+                                if (!tracker.heartRateSensorOn) "OFF" else tracker.heartRate.let { if (it > 0) "$it" else "--" },
+                                if (!tracker.heartRateSensorOn) "HR · ALLOW" else "BPM",
+                                Color(0xFFFF6B6B)
+                            )
                         }
                     }
                 }
@@ -2214,6 +2720,7 @@ fun ActiveSessionTrackingScreen(
                         )
                         Text(
                             text = when {
+                                isResting && setRest -> "Rest · next set in $restClock"
                                 isResting -> "Rest mode · next drill in $restClock"
                                 !phoneConnected -> "Phone out of range · saving on watch"
                                 isPaused -> "Session Paused"
@@ -2245,7 +2752,7 @@ fun ActiveSessionTrackingScreen(
                 }
 
                 // Next Drill / Complete Drill Button (resting: Skip rest above does this)
-                if (!isResting || safeDrillIndex >= totalDrills - 1) item {
+                if (!isResting || (!setRest && safeDrillIndex >= totalDrills - 1)) item {
                     if (safeDrillIndex < totalDrills - 1) {
                         Button(
                             onClick = onNextDrill,

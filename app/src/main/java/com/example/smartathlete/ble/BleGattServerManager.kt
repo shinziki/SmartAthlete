@@ -171,8 +171,8 @@ class BleGattServerManager(private val context: Context) {
             )
 
             if (characteristic.uuid == PAIRING_CONFIRM_CHAR_UUID) {
-                val confirmStr = value?.let { String(it, StandardCharsets.UTF_8) } ?: ""
-                Log.d(TAG, "Received write command on confirm characteristic from ${device.address}: '$confirmStr'")
+                val rawStr = value?.let { String(it, StandardCharsets.UTF_8) } ?: ""
+                Log.d(TAG, "Received write command on confirm characteristic from ${device.address}: '$rawStr'")
 
                 // (The last response is cleared only by a new pairing request below. Clearing it
                 // on every write wiped a PONG before the phone could read it whenever another
@@ -188,6 +188,11 @@ class BleGattServerManager(private val context: Context) {
                         gattServer?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, 0, null)
                     }
                 }
+
+                // A long command arrives in numbered pieces ("CK:<id>:<i>:<n>:<text>"): handled
+                // once the last one is in. One write carries ~500 bytes at most, and longer
+                // commands (session start, hand-over) used to arrive cut off (pilot 2026-11-30).
+                val confirmStr = if (rawStr.startsWith("CK:")) (joinPieces(rawStr) ?: return) else rawStr
 
                 @SuppressLint("MissingPermission")
                 val btDeviceName = try { device.name } catch (_: Exception) { null }
@@ -270,11 +275,22 @@ class BleGattServerManager(private val context: Context) {
                         onSessionControlListener?.invoke("GEOFENCE_WARN")
                     }
 
+                    // A set finished with no rest after it: "SET_DONE:<sets done>"
+                    upperStr.startsWith("SET_DONE:") -> onSessionControlListener?.invoke(upperStr)
+
                     upperStr.contains("PAUSE_SESSION") || upperStr == "PAUSE" -> {
-                        // "PAUSE_SESSION:REST:<secs>" = the rest between drills, not a plain pause
+                        // "PAUSE_SESSION:REST:<secs>" = the rest between drills, not a plain pause;
+                        // "...:REST:<secs>:SET:<sets done>" = the rest between two sets of a drill
                         val restSecs = Regex("REST:(\\d+)").find(upperStr)?.groupValues?.get(1)?.toIntOrNull()
-                        Log.d(TAG, "Session PAUSE command received (rest=$restSecs)")
-                        onSessionControlListener?.invoke(if (restSecs != null) "REST:$restSecs" else "PAUSE")
+                        val setsDone = Regex("SET:(\\d+)").find(upperStr)?.groupValues?.get(1)?.toIntOrNull()
+                        Log.d(TAG, "Session PAUSE command received (rest=$restSecs, sets=$setsDone)")
+                        onSessionControlListener?.invoke(
+                            when {
+                                restSecs != null && setsDone != null -> "REST:$restSecs:SET:$setsDone"
+                                restSecs != null -> "REST:$restSecs"
+                                else -> "PAUSE"
+                            }
+                        )
                     }
 
                     upperStr.contains("RESUME_SESSION") || upperStr == "RESUME" -> {
@@ -466,6 +482,27 @@ class BleGattServerManager(private val context: Context) {
         } catch (e: Exception) {
             Log.e(TAG, "Error sending pairing response notification '$responseStr'", e)
         }
+    }
+
+    // Pieces of long commands, by command id
+    private val pieces = HashMap<String, Array<String?>>()
+
+    /** Adds one piece; returns the whole command once every piece is in. */
+    @Synchronized
+    private fun joinPieces(msg: String): String? {
+        val parts = msg.split(":", limit = 5)
+        if (parts.size < 5) return null
+        val id = parts[1]
+        val index = parts[2].toIntOrNull() ?: return null
+        val count = parts[3].toIntOrNull() ?: return null
+        if (count !in 1..400 || index !in 0 until count) return null
+        if (pieces.size > 8 && !pieces.containsKey(id)) pieces.clear() // abandoned commands
+        val slots = pieces.getOrPut(id) { arrayOfNulls(count) }
+        if (slots.size != count) return null
+        slots[index] = parts[4]
+        if (slots.any { it == null }) return null
+        pieces.remove(id)
+        return slots.joinToString("")
     }
 
     @SuppressLint("MissingPermission")
