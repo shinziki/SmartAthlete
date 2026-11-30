@@ -419,6 +419,4 @@ body:has(.coach-app[data-theme="dark"]) { background: #0d131a; }
 }
 
 /* Edit / delete in the sessions table */
-.sa-row-action { padding: 0.15rem 0.35rem; color: var(--bs-secondary-color); }
-.sa-row-action:hover, .sa-row-action:focus-visible { color: var(--bs-emphasis-color); }
-.sa-row-action.text-danger:hover { color: var(--bs-danger) !important; }
+.sa-row-btn { padding: 0.15rem 0.5rem; font-size: 0.78rem; font-weight: 600; white-space: nowrap; }

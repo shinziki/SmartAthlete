@@ -558,23 +558,24 @@ export function Sessions({ d, user, onChanged }) {
                   <td><Badge color={statusBadge[s.status]}>{s.status}</Badge></td>
                   {/* Own clicks: they don't open the session */}
                   <td className="text-end text-nowrap" onClick={(e) => e.stopPropagation()}>
-                    {sessionEnded(s) ? (
-                      <span className="d-inline-block" title="Sessions that are over can’t be edited">
-                        <button type="button" className="btn btn-sm btn-link sa-row-action" disabled aria-label={`Edit ${s.title} (over)`}>
-                          <i className="bi bi-pencil" />
+                    <div className="d-inline-flex align-items-center gap-1">
+                      {sessionEnded(s) ? (
+                        <span className="d-inline-block" title="Sessions that are over can’t be edited">
+                          <button type="button" className="btn btn-sm btn-outline-secondary sa-row-btn" disabled aria-label={`Edit ${s.title} (over)`}>
+                            <i className="bi bi-pencil me-1" />Edit
+                          </button>
+                        </span>
+                      ) : (
+                        <button type="button" className="btn btn-sm btn-outline-secondary sa-row-btn" onClick={() => openEdit(s.id)}
+                          aria-label={`Edit ${s.title}`}>
+                          <i className="bi bi-pencil me-1" />Edit
                         </button>
-                      </span>
-                    ) : (
-                      <button type="button" className="btn btn-sm btn-link sa-row-action" onClick={() => openEdit(s.id)}
-                        aria-label={`Edit ${s.title}`} title="Edit">
-                        <i className="bi bi-pencil" />
+                      )}
+                      <button type="button" className="btn btn-sm btn-outline-danger sa-row-btn" onClick={() => askDelete(s)}
+                        aria-label={`Delete ${s.title}`}>
+                        <i className="bi bi-trash3 me-1" />Delete
                       </button>
-                    )}
-                    <button type="button" className="btn btn-sm btn-link sa-row-action text-danger" onClick={() => askDelete(s)}
-                      aria-label={`Delete ${s.title}`} title="Delete">
-                      <i className="bi bi-trash3" />
-                    </button>
-                    <i className="bi bi-chevron-right sa-row-chev ms-1" aria-hidden="true" />
+                    </div>
                   </td>
                 </tr>
               ))}
