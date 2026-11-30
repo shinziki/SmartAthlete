@@ -152,6 +152,41 @@ function Stepper({ label, value, min, max, step, suffix, onChange }) {
   )
 }
 
+const REST_MINUTE_PRESETS = [0, 1, 2, 3, 4, 5]
+const REST_MAX_S = 600
+const REST_STEP_S = 30
+
+/** 0 → "No rest", 90 → "1 min 30 s", 120 → "2 min", 45 → "45 s" */
+function formatRest(seconds) {
+  if (seconds <= 0) return 'No rest'
+  const m = Math.floor(seconds / 60)
+  const s = seconds % 60
+  if (m === 0) return `${s} s`
+  return s === 0 ? `${m} min` : `${m} min ${s} s`
+}
+
+/** Rest picked in minutes (0–5 min presets), with − / + for half minutes up to 10 min. value null = drills differ. */
+function RestPicker({ label, value, onChange, icon }) {
+  const clamp = (v) => Math.max(0, Math.min(REST_MAX_S, v))
+  const current = value ?? 0
+  return (
+    <div className="d-flex flex-wrap align-items-center gap-2">
+      <span className="small fw-semibold text-muted flex-grow-1">{icon && <i className={`bi ${icon} me-1 text-sa`} />}{label}</span>
+      <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => onChange(clamp(current - REST_STEP_S))}
+        disabled={value != null && current <= 0} aria-label={`Less ${label.toLowerCase()}`}>−</button>
+      <span className="fw-bold small text-center" style={{ minWidth: 92 }}>{value == null ? 'Varies' : formatRest(current)}</span>
+      <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => onChange(clamp(current + REST_STEP_S))}
+        disabled={current >= REST_MAX_S} aria-label={`More ${label.toLowerCase()}`}>+</button>
+      <span className="d-flex flex-wrap gap-1">
+        {REST_MINUTE_PRESETS.map((m) => (
+          <button key={m} type="button" className={`sa-preset${value === m * 60 ? ' on' : ''}`} aria-pressed={value === m * 60}
+            onClick={() => onChange(m * 60)}>{m === 0 ? 'None' : `${m}m`}</button>
+        ))}
+      </span>
+    </div>
+  )
+}
+
 function SetsReps({ drill, color, onChange }) {
   const unit = drillCountUnit(drill.category)
   const total = drillTargetTotal(drill)
@@ -231,12 +266,51 @@ function DrillSearch({ drill, index, query, onQuery, onPick, lockedReason }) {
   )
 }
 
+/** A drill the coach finished: its workout and plan on one card, with Edit to open it again */
+function DrillSummary({ drill, index, isLast, onEdit, onRemove }) {
+  const cfg = CATEGORY_CONFIG[drill.category] ?? CATEGORY_CONFIG['Warm-up']
+  const workout = (drill.workouts ?? []).join(', ')
+  const rest = restAfterDrill(drill)
+  const details = [
+    `${Number(drill.durationMinutes) || 0} min`,
+    drillTargetTotal(drill) != null ? `${drill.sets} sets × ${drill.reps} ${drillCountUnit(drill.category)}` : null,
+    isLast ? null : rest > 0 ? `${formatRest(rest)} rest after` : 'no rest after',
+  ].filter(Boolean).join(' · ')
+  return (
+    <div className="sa-drill-card sa-drill-summary d-flex align-items-center gap-2">
+      <button type="button" className="sa-drill-summary-main flex-grow-1 text-start" onClick={onEdit}
+        aria-label={`Drill ${index + 1}: ${workout || 'no workout picked'}, ${details}. Edit`}>
+        <span className="d-flex align-items-center gap-2 mb-1">
+          <span className="sa-drill-num">#{index + 1}</span>
+          <span className="sa-drill-pill" style={{ background: cfg.bg, color: cfg.color }}><i className={`bi ${cfg.icon}`} />{drill.category}</span>
+        </span>
+        <span className={`d-block fw-bold${workout ? '' : ' text-danger'}`}>{workout || 'No workout picked yet'}</span>
+        <span className="d-block small text-muted">{details}</span>
+      </button>
+      <button type="button" className="btn btn-sm btn-outline-secondary fw-bold sa-row-btn" onClick={onEdit} aria-label={`Edit drill ${index + 1}`}>
+        <i className="bi bi-pencil me-1" />Edit
+      </button>
+      <button type="button" className="sa-icon-btn text-danger" onClick={onRemove} aria-label={`Remove drill ${index + 1}`} title="Remove drill">
+        <i className="bi bi-trash3" />
+      </button>
+    </div>
+  )
+}
+
 function DrillsEditor({ drills, onChange }) {
   const [collapsed, setCollapsed] = useState([])
   // Search text of each drill's search box, by drill id
   const [queries, setQueries] = useState({})
   const total = drills.reduce((s, d) => s + (Number(d.durationMinutes) || 0), 0)
   const update = (id, changes) => onChange(drills.map((d) => (d.id === id ? { ...d, ...changes } : d)))
+  // Drills shown in full (being edited). The others fold into a one-line summary with Edit,
+  // so the list stays short: adding a drill folds the ones before it.
+  const [openIds, setOpenIds] = useState(() => (drills.length === 1 ? [drills[0].id] : []))
+  const openDrill = (id) => setOpenIds((p) => (p.includes(id) ? p : [...p, id]))
+  const foldDrill = (id) => setOpenIds((p) => p.filter((x) => x !== id))
+  // The rest every drill has (not counting the last), or null when they differ
+  const restsBefore = drills.slice(0, -1).map((d) => restAfterDrill(d))
+  const sharedRest = restsBefore.length > 0 && restsBefore.every((r) => r === restsBefore[0]) ? restsBefore[0] : null
 
   // One workout per drill, and each workout in one drill only: once a drill has its workout,
   // the others are locked until it's unticked, and a workout another drill already has is
@@ -282,16 +356,40 @@ function DrillsEditor({ drills, onChange }) {
         <span className="sa-badge green"><i className="bi bi-clock me-1" />{total} min total</span>
       </div>
 
+      {/* Rest between drills, for all drills at once */}
+      {drills.length > 1 && (
+        <div className="sa-drill-card d-grid gap-1">
+          <RestPicker label="Rest between drills" icon="bi-hourglass-split" value={sharedRest}
+            onChange={(v) => onChange(drills.map((d) => ({ ...d, restAfterSeconds: v })))} />
+          <div className="small text-muted">
+            {sharedRest == null
+              ? 'Each drill has its own rest. Pick one here to use it for every drill.'
+              : 'Used after every drill. You can still change one drill below.'}
+          </div>
+        </div>
+      )}
+
       {drills.map((drill, i) => {
         const cfg = CATEGORY_CONFIG[drill.category]
         const open = !collapsed.includes(drill.id)
         const picked = drill.workouts ?? []
+        if (!openIds.includes(drill.id)) {
+          return (
+            <DrillSummary key={drill.id} drill={drill} index={i} isLast={i === drills.length - 1}
+              onEdit={() => openDrill(drill.id)}
+              onRemove={() => onChange(drills.filter((d) => d.id !== drill.id))} />
+          )
+        }
         return (
           <div key={drill.id} className="sa-drill-card d-grid gap-2">
             <div className="d-flex align-items-center gap-2">
               <span className="sa-drill-num">#{i + 1}</span>
               <span className="sa-drill-pill" style={{ background: cfg.bg, color: cfg.color }}><i className={`bi ${cfg.icon}`} />{drill.category}</span>
               <span className="flex-grow-1" />
+              <button type="button" className="btn btn-sm btn-link fw-bold text-decoration-none sa-row-btn" onClick={() => foldDrill(drill.id)}
+                aria-label={`Done editing drill ${i + 1}`}>
+                <i className="bi bi-check-lg me-1" />Done
+              </button>
               <button type="button" className="sa-icon-btn text-danger" onClick={() => onChange(drills.filter((d) => d.id !== drill.id))} aria-label={`Remove drill ${i + 1}`} title="Remove drill">
                 <i className="bi bi-trash3" />
               </button>
@@ -391,7 +489,7 @@ function DrillsEditor({ drills, onChange }) {
 
             {/* Rest before the next drill (not after the last one) */}
             {i < drills.length - 1 && (
-              <Stepper label="Rest after this drill" value={restAfterDrill(drill)} min={0} max={600} step={15} suffix="s"
+              <RestPicker label="Rest after this drill" value={restAfterDrill(drill)}
                 onChange={(v) => update(drill.id, { restAfterSeconds: v })} />
             )}
           </div>
@@ -407,7 +505,17 @@ function DrillsEditor({ drills, onChange }) {
       )}
 
       <button type="button" className="btn btn-outline-secondary fw-bold"
-        onClick={() => onChange([...drills, { id: newId(), name: '', durationMinutes: 15, category: 'Warm-up' }])}>
+        onClick={() => {
+          // Same rest as the coach chose for the drill before it
+          const last = drills[drills.length - 1]
+          const id = newId()
+          onChange([...drills, {
+            id, name: '', durationMinutes: 15, category: 'Warm-up',
+            ...(last?.restAfterSeconds != null ? { restAfterSeconds: last.restAfterSeconds } : {}),
+          }])
+          // Only the new drill open: the ones before fold into their summary (Edit opens them)
+          setOpenIds([id])
+        }}>
         <i className="bi bi-plus-lg me-1" />Add drill
       </button>    </div>
   )

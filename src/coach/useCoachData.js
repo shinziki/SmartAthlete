@@ -52,6 +52,12 @@ export function clockMinutes(t) {
   return h * 60 + +m[2]
 }
 
+/** Most recent first: by date, then start time (the date alone left same-day sessions in any order). */
+export function newestSessionFirst(a, b) {
+  if (a.date !== b.date) return (b.date || '').localeCompare(a.date || '')
+  return (clockMinutes(b.start_time) ?? -1) - (clockMinutes(a.start_time) ?? -1)
+}
+
 /** The session's time is over: an earlier day, or today after its end time. */
 export function sessionEnded(s, now = Date.now()) {
   const today = dayKey(now)
@@ -137,7 +143,7 @@ export function derive({ athletes, sessions, metrics, injuries = [], progress = 
   const counts = { Undertraining: 0, Optimal: 0, Elevated: 0, 'High load': 0, 'Building baseline': 0, 'No data': 0 }
   roster.forEach((r) => { counts[r.readiness]++ })
 
-  const sessionRows = sessions.map((s) => {
+  const sessionRows = [...sessions].sort(newestSessionFirst).map((s) => {
     const recs = metricsForSession(s, metrics)
     const present = new Set(recs.map((r) => r.athlete_id)).size
     // Completed only when someone has a result for it; over with nobody recorded: Not attended

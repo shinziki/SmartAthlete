@@ -507,7 +507,13 @@ export function Sessions({ d, user, onChanged }) {
     )
   }
 
-  const rows = d.sessionRows.filter((s) => month === 'all' || s.date?.startsWith(month))
+  const inMonth = d.sessionRows.filter((s) => month === 'all' || s.date?.startsWith(month))
+  // Upcoming first, the next one on top; then the ones that are over, the most recent on top
+  // (sessionRows is already most recent first)
+  const rows = [
+    ...inMonth.filter((s) => !sessionEnded(s)).reverse(),
+    ...inMonth.filter((s) => sessionEnded(s)),
+  ]
   const monthLabel = (m) => new Date(m + '-01T00:00:00').toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
   const rosterSize = d.roster.length
   const done = rows.filter((s) => s.status === 'Completed')
