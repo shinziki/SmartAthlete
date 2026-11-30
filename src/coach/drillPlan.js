@@ -4,14 +4,19 @@
  * and lib/drillTargets.ts): keep them in sync, since sessions made here run on the watch.
  */
 
-export const DRILL_CATEGORIES = ["Warm-up","Running","Strength","Jumping","Plyometrics","Agility","Cool-down"]
+export const DRILL_CATEGORIES = ["Warm-up","Running","Strength","Plyometrics","Agility","Cool-down"]
+
+/** Drill types of sessions saved before (Jumping was removed 2026-11-30: its jumps are Plyometrics). Same as the phone app. */
+const LEGACY_CATEGORIES = { Tactics: "Agility", Conditioning: "Running", Scrimmage: "Running", Jumping: "Plyometrics" }
+
+/** Any stored drill type (including old ones) as a current one. */
+export const normalizeCategory = (c) => (DRILL_CATEGORIES.includes(c) ? c : LEGACY_CATEGORIES[c] || "Running")
 
 /** Look of each drill type (same colors as the mobile app). */
 export const CATEGORY_CONFIG = {
   "Warm-up": { icon: "bi-fire", color: "#E65100", bg: "#FFE0B2" },
   Running: { icon: "bi-person-walking", color: "#2E7D32", bg: "#C8E6C9" },
   Strength: { icon: "bi-trophy", color: "#C2410C", bg: "#FFEDD5" },
-  Jumping: { icon: "bi-arrow-up-circle", color: "#6A1B9A", bg: "#E1BEE7" },
   Plyometrics: { icon: "bi-lightning-charge-fill", color: "#BE185D", bg: "#FCE7F3" },
   Agility: { icon: "bi-arrow-left-right", color: "#1565C0", bg: "#BBDEFB" },
   "Cool-down": { icon: "bi-wind", color: "#00838F", bg: "#B2EBF2" },
@@ -22,7 +27,6 @@ export const TRACKS = {
   "Warm-up": "Tracked Steps · Heart Rate",
   Running: "Distance Covered · Speed / Pace · Heart Rate",
   Strength: "Repetitions · Heart Rate · Player Load",
-  Jumping: "Vertical Jumps · Heart Rate · Player Load",
   Plyometrics: "Vertical Jumps · Heart Rate · Player Load",
   Agility: "Tracked Steps · Distance Covered · Player Load",
   "Cool-down": "HR Recovery · Heart Rate"
@@ -33,7 +37,6 @@ export const SENSORS = {
   "Warm-up": "Step counter · cadence & speed · heart rate",
   Running: "Step counter · cadence & speed · heart rate",
   Strength: "Accelerometer rep counter · heart rate · load (steps off)",
-  Jumping: "Accelerometer jump detection · heart rate · load",
   Plyometrics: "Accelerometer jumps & ground-contact time · gyroscope · barometer (box / depth) · heart rate · load",
   Agility: "Accelerometer slide steps · heart rate · load",
   "Cool-down": "Heart-rate recovery · step counter"
@@ -119,28 +122,6 @@ export const WORKOUT_SUGGESTIONS = {
     {
       name: "Burpees",
       description: "Drop to a push-up position, jump your feet back in and stand up tall.",
-      minutes: 3
-    }
-  ],
-  Jumping: [
-    {
-      name: "Vertical jumps",
-      description: "Jump straight up as high as you can, land softly and reset.",
-      minutes: 3
-    },
-    {
-      name: "Squat jumps",
-      description: "Drop into a squat, then explode upward into a jump.",
-      minutes: 3
-    },
-    {
-      name: "Broad jumps",
-      description: "Jump forward as far as you can from two feet, then walk back.",
-      minutes: 3
-    },
-    {
-      name: "Skater jumps",
-      description: "Leap sideways from one foot to the other like a speed skater.",
       minutes: 3
     }
   ],
@@ -398,14 +379,14 @@ export function searchWorkouts(query, current) {
 /** Every drill type can have sets × reps (as Plyometrics). Same as the phone app. */
 export const drillHasSetsReps = () => true
 /** Sets the watch can't count (runs, shuttles, stretches…): the athlete taps "Set done". */
-export const drillSetsByHand = (c) => !(c === "Strength" || c === "Jumping" || c === "Plyometrics")
+export const drillSetsByHand = (c) => !(c === "Strength" || c === "Plyometrics")
 
 /** Rest after a drill before the next one, in seconds (3 minutes unless the coach set one). Same as the phone app. */
 export const restAfterDrill = (d) => {
   const r = Number(d?.restAfterSeconds)
   return d?.restAfterSeconds == null || !Number.isFinite(r) || r < 0 ? 180 : Math.round(r)
 }
-export const drillCountUnit = (c) => (c === "Jumping" || c === "Plyometrics" ? "jumps" : "reps")
+export const drillCountUnit = (c) => (c === "Plyometrics" ? "jumps" : "reps")
 export function drillTargetTotal(d) {
   const sets = Number(d?.sets), reps = Number(d?.reps)
   if (!Number.isFinite(sets) || !Number.isFinite(reps) || sets <= 0 || reps <= 0) return null

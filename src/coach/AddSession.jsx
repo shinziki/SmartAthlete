@@ -6,7 +6,7 @@ import { maskName } from '../privacy'
 import { PageHeader } from './ui'
 import { clockMinutes } from './useCoachData'
 import {
-  CATEGORY_CONFIG, DRILL_CATEGORIES, SENSORS, TRACKS, WORKOUT_SUGGESTIONS,
+  CATEGORY_CONFIG, DRILL_CATEGORIES, SENSORS, TRACKS, WORKOUT_SUGGESTIONS, normalizeCategory,
   drillCountUnit, drillHasSetsReps, drillSetsByHand, drillTargetTotal, restAfterDrill, searchWorkouts,
 } from './drillPlan'
 
@@ -600,7 +600,12 @@ export function AddSession({ user, session = null, onCancel, onCreated, onSaved 
       : null)
   const [geofenceRadius, setGeofenceRadius] = useState(String(session?.geofence_radius ?? 40))
   const [drills, setDrills] = useState(() =>
-    (Array.isArray(session?.drills) ? session.drills : []).map((d) => ({ ...d, id: d.id || newId() })))
+    (Array.isArray(session?.drills) ? session.drills : []).map((d) => {
+      // Old drill types (e.g. Jumping) open as the type they're done as now; their workouts
+      // aren't in that type's list, so they're picked again (as on the phone)
+      const category = normalizeCategory(d.category)
+      return { ...d, id: d.id || newId(), category, ...(category === d.category ? {} : { workouts: [] }) }
+    }))
   const [saving, setSaving] = useState(false)
   const [searchingVenue, setSearchingVenue] = useState(false)
   const [locating, setLocating] = useState(false)
