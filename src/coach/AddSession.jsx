@@ -187,14 +187,29 @@ function RestPicker({ label, value, onChange, icon }) {
   )
 }
 
-function SetsReps({ drill, color, onChange }) {
+function SetsReps({ drill, color, onChange, expanded, onExpand }) {
   const unit = drillCountUnit(drill.category)
   const total = drillTargetTotal(drill)
   if (total == null) {
     return (
-      <button type="button" className="btn btn-sm btn-outline-secondary align-self-start" style={{ color, borderColor: color }} onClick={() => onChange(DEFAULT_TARGET)}>
+      <button type="button" className="btn btn-sm btn-outline-secondary align-self-start" style={{ color, borderColor: color }} onClick={() => { onChange(DEFAULT_TARGET); onExpand(true) }}>
         <i className="bi bi-123 me-1" />Add sets &amp; {unit} (optional)
       </button>
+    )
+  }
+  const restText = drill.restSeconds ? `${formatRest(drill.restSeconds)} rest between sets` : 'no rest between sets'
+  // Set: one line with Edit, to keep the card short
+  if (!expanded) {
+    return (
+      <div className="sa-drill-target d-flex align-items-center gap-2" style={{ borderColor: `${color}55` }}>
+        <i className="bi bi-123" style={{ color }} />
+        <span className="flex-grow-1">
+          <span className="d-block fw-bold small">{drill.sets} sets × {drill.reps} {unit}</span>
+          <span className="d-block small text-muted">{restText}</span>
+        </span>
+        <button type="button" className="btn btn-sm btn-link fw-bold text-decoration-none sa-row-btn" style={{ color }} onClick={() => onExpand(true)}
+          aria-label={`Edit sets and ${unit}`}><i className="bi bi-pencil me-1" />Edit</button>
+      </div>
     )
   }
   return (
@@ -202,6 +217,8 @@ function SetsReps({ drill, color, onChange }) {
       <div className="d-flex align-items-center gap-2">
         <i className="bi bi-123" style={{ color }} />
         <span className="fw-bold small flex-grow-1">{drill.sets} sets × {drill.reps} {unit}</span>
+        <button type="button" className="btn btn-link btn-sm p-0 fw-bold text-decoration-none" style={{ color }} onClick={() => onExpand(false)}
+          aria-label={`Done editing sets and ${unit}`}>Done</button>
         <button type="button" className="btn btn-link btn-sm text-danger p-0 fw-semibold text-decoration-none" onClick={() => onChange({ sets: undefined, reps: undefined, restSeconds: undefined })}>Remove</button>
       </div>
       <Stepper label="Sets" value={drill.sets ?? 0} min={1} max={10} step={1} onChange={(v) => onChange({ sets: v })} />
@@ -308,6 +325,13 @@ function DrillsEditor({ drills, onChange }) {
   const [openIds, setOpenIds] = useState(() => (drills.length === 1 ? [drills[0].id] : []))
   const openDrill = (id) => setOpenIds((p) => (p.includes(id) ? p : [...p, id]))
   const foldDrill = (id) => setOpenIds((p) => p.filter((x) => x !== id))
+  // Drills whose workout list is shown although a workout is picked ("Change"). Once a drill
+  // has its workout, the search, types and list hide behind one line, to keep the card short.
+  const [choosingIds, setChoosingIds] = useState([])
+  const showChooser = (id) => setChoosingIds((p) => (p.includes(id) ? p : [...p, id]))
+  const hideChooser = (id) => setChoosingIds((p) => p.filter((x) => x !== id))
+  // Drills whose sets × reps steppers are open (otherwise one line with Edit)
+  const [targetOpenIds, setTargetOpenIds] = useState([])
   // The rest every drill has (not counting the last), or null when they differ
   const restsBefore = drills.slice(0, -1).map((d) => restAfterDrill(d))
   const sharedRest = restsBefore.length > 0 && restsBefore.every((r) => r === restsBefore[0]) ? restsBefore[0] : null
@@ -329,6 +353,7 @@ function DrillsEditor({ drills, onChange }) {
     if (picked.includes(name)) return update(drill.id, { workouts: picked.filter((x) => x !== name) })
     if (lockedReason(drill, drill.category, name)) return
     update(drill.id, { workouts: [name] })
+    hideChooser(drill.id)
   }
 
   // A workout picked from the search: one of this drill's type is toggled like a card; one of
@@ -343,6 +368,7 @@ function DrillsEditor({ drills, onChange }) {
         category, workouts: [name],
         ...(drillHasSetsReps(category) ? {} : { sets: undefined, reps: undefined, restSeconds: undefined }),
       })
+      hideChooser(drill.id)
     }
     // Back to the drill's list, open, with the pick showing
     setQueries((p) => ({ ...p, [drill.id]: '' }))
@@ -373,6 +399,8 @@ function DrillsEditor({ drills, onChange }) {
         const cfg = CATEGORY_CONFIG[drill.category]
         const open = !collapsed.includes(drill.id)
         const picked = drill.workouts ?? []
+        const pickedWorkout = picked.join(', ')
+        const choosing = !pickedWorkout || choosingIds.includes(drill.id)
         if (!openIds.includes(drill.id)) {
           return (
             <DrillSummary key={drill.id} drill={drill} index={i} isLast={i === drills.length - 1}
@@ -395,6 +423,27 @@ function DrillsEditor({ drills, onChange }) {
               </button>
             </div>
 
+            {/* Workout picked: one line with Change instead of the search, types and list */}
+            {!choosing && (
+              <div className="sa-picked-row d-flex align-items-center gap-2" style={{ borderColor: `${cfg.color}55`, background: `${cfg.bg}88` }}>
+                <i className="bi bi-check-circle-fill" style={{ color: cfg.color }} />
+                <span className="flex-grow-1" style={{ minWidth: 0 }}>
+                  <span className="d-block fw-bold">{pickedWorkout}</span>
+                  <span className="d-block small text-muted">Tracks: {TRACKS[drill.category]}</span>
+                </span>
+                <button type="button" className="btn btn-sm btn-link fw-bold text-decoration-none sa-row-btn" style={{ color: cfg.color }}
+                  onClick={() => showChooser(drill.id)} aria-label={`Change the workout of drill ${i + 1}`}>
+                  <i className="bi bi-arrow-left-right me-1" />Change
+                </button>
+              </div>
+            )}
+            {choosing && pickedWorkout && (
+              <div className="d-flex align-items-center gap-2">
+                <span className="small fw-semibold text-muted flex-grow-1">Untick {pickedWorkout} to pick another</span>
+                <button type="button" className="btn btn-sm btn-link fw-bold text-decoration-none p-0" onClick={() => hideChooser(drill.id)}>Keep it</button>
+              </div>
+            )}
+            {choosing && (<>
             {/* Search every drill type by name: shows which type a drill is in */}
             <DrillSearch drill={drill} index={i} query={queries[drill.id] ?? ''}
               onQuery={(text) => setQueries((p) => ({ ...p, [drill.id]: text }))}
@@ -463,6 +512,7 @@ function DrillsEditor({ drills, onChange }) {
                 })}
               </div>
             )}
+            </>)}
 
             <div className="d-flex flex-wrap align-items-center gap-2">
               <span className="small fw-semibold text-muted me-1">Duration</span>
@@ -484,7 +534,9 @@ function DrillsEditor({ drills, onChange }) {
             </div>
 
             {drillHasSetsReps(drill.category) && (
-              <SetsReps drill={drill} color={cfg.color} onChange={(c) => update(drill.id, c)} />
+              <SetsReps drill={drill} color={cfg.color} onChange={(c) => update(drill.id, c)}
+                expanded={targetOpenIds.includes(drill.id)}
+                onExpand={(open) => setTargetOpenIds((p) => (open ? (p.includes(drill.id) ? p : [...p, drill.id]) : p.filter((x) => x !== drill.id)))} />
             )}
 
             {/* Rest before the next drill (not after the last one) */}
