@@ -395,7 +395,10 @@ export function searchWorkouts(query, current) {
 }
 
 /** Drill types whose reps / jumps the watch counts, so a sets × reps target makes sense. */
-export const drillHasSetsReps = (c) => c === "Strength" || c === "Jumping" || c === "Plyometrics"
+/** Every drill type can have sets × reps (as Plyometrics). Same as the phone app. */
+export const drillHasSetsReps = () => true
+/** Sets the watch can't count (runs, shuttles, stretches…): the athlete taps "Set done". */
+export const drillSetsByHand = (c) => !(c === "Strength" || c === "Jumping" || c === "Plyometrics")
 
 /** Rest after a drill before the next one, in seconds (3 minutes unless the coach set one). Same as the phone app. */
 export const restAfterDrill = (d) => {

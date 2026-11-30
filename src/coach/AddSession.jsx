@@ -7,7 +7,7 @@ import { PageHeader } from './ui'
 import { clockMinutes } from './useCoachData'
 import {
   CATEGORY_CONFIG, DRILL_CATEGORIES, SENSORS, TRACKS, WORKOUT_SUGGESTIONS,
-  drillCountUnit, drillHasSetsReps, drillTargetTotal, restAfterDrill, searchWorkouts,
+  drillCountUnit, drillHasSetsReps, drillSetsByHand, drillTargetTotal, restAfterDrill, searchWorkouts,
 } from './drillPlan'
 
 /**
@@ -224,7 +224,7 @@ function SetsReps({ drill, color, onChange, expanded, onExpand }) {
       <Stepper label="Sets" value={drill.sets ?? 0} min={1} max={10} step={1} onChange={(v) => onChange({ sets: v })} />
       <Stepper label={unit === 'jumps' ? 'Jumps per set' : 'Reps per set'} value={drill.reps ?? 0} min={1} max={100} step={1} onChange={(v) => onChange({ reps: v })} />
       <Stepper label="Rest between sets" value={drill.restSeconds ?? 0} min={0} max={300} step={15} suffix="s" onChange={(v) => onChange({ restSeconds: v })} />
-      <div className="small text-muted">Done one set at a time: the watch counts each set&apos;s {unit}, then the athlete rests before the next set. Workload (ACWR) still uses the drill time.</div>
+      <div className="small text-muted">Done one set at a time: {drillSetsByHand(drill.category) ? 'the athlete taps Set done on the watch after each set' : `the watch counts each set's ${unit}`}, then rests before the next set. Workload (ACWR) still uses the drill time.</div>
     </div>
   )
 }
