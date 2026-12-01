@@ -4,10 +4,10 @@
  * and lib/drillTargets.ts): keep them in sync, since sessions made here run on the watch.
  */
 
-export const DRILL_CATEGORIES = ["Warm-up","Running","Strength","Plyometrics","Agility","Cool-down"]
+export const DRILL_CATEGORIES = ["Warm-up","Running","Strength","Plyometrics","Cool-down"]
 
-/** Drill types of sessions saved before (Jumping was removed 2026-11-30: its jumps are Plyometrics). Same as the phone app. */
-const LEGACY_CATEGORIES = { Tactics: "Agility", Conditioning: "Running", Scrimmage: "Running", Jumping: "Plyometrics" }
+/** Drill types of sessions saved before (Jumping was removed 2026-11-30: its jumps are Plyometrics; Agility 2026-12-01). Same as the phone app. */
+const LEGACY_CATEGORIES = { Agility: "Running", Tactics: "Running", Conditioning: "Running", Scrimmage: "Running", Jumping: "Plyometrics" }
 
 /** Any stored drill type (including old ones) as a current one. */
 export const normalizeCategory = (c) => (DRILL_CATEGORIES.includes(c) ? c : LEGACY_CATEGORIES[c] || "Running")
@@ -18,7 +18,6 @@ export const CATEGORY_CONFIG = {
   Running: { icon: "bi-person-walking", color: "#2E7D32", bg: "#C8E6C9" },
   Strength: { icon: "bi-trophy", color: "#C2410C", bg: "#FFEDD5" },
   Plyometrics: { icon: "bi-lightning-charge-fill", color: "#BE185D", bg: "#FCE7F3" },
-  Agility: { icon: "bi-arrow-left-right", color: "#1565C0", bg: "#BBDEFB" },
   "Cool-down": { icon: "bi-wind", color: "#00838F", bg: "#B2EBF2" },
 }
 
@@ -28,7 +27,6 @@ export const TRACKS = {
   Running: "Distance Covered · Speed / Pace · Heart Rate",
   Strength: "Repetitions · Heart Rate · Player Load",
   Plyometrics: "Vertical Jumps · Heart Rate · Player Load",
-  Agility: "Tracked Steps · Distance Covered · Player Load",
   "Cool-down": "HR Recovery · Heart Rate"
 }
 
@@ -38,7 +36,6 @@ export const SENSORS = {
   Running: "Step counter · cadence & speed · heart rate",
   Strength: "Accelerometer rep counter · heart rate · load (steps off)",
   Plyometrics: "Accelerometer jumps & ground-contact time · gyroscope · barometer (box / depth) · heart rate · load",
-  Agility: "Accelerometer slide steps · heart rate · load",
   "Cool-down": "Heart-rate recovery · step counter"
 }
 
@@ -54,16 +51,6 @@ export const WORKOUT_SUGGESTIONS = {
       name: "Light jog",
       description: "Easy jog at a pace where you can still talk.",
       minutes: 5
-    },
-    {
-      name: "High knees",
-      description: "Run on the spot or forward, lifting each knee to hip height.",
-      minutes: 2
-    },
-    {
-      name: "Butt kicks",
-      description: "Jog while kicking your heels up toward your glutes.",
-      minutes: 2
     }
   ],
   Running: [
@@ -86,11 +73,6 @@ export const WORKOUT_SUGGESTIONS = {
       name: "Shuttle runs",
       description: "Sprint to a marker about 20 m away, touch the line and sprint back.",
       minutes: 6
-    },
-    {
-      name: "Stair or hill runs",
-      description: "Run up a hill or a flight of stairs, then walk back down to recover.",
-      minutes: 6
     }
   ],
   Strength: [
@@ -101,7 +83,7 @@ export const WORKOUT_SUGGESTIONS = {
     },
     {
       name: "Sit-ups",
-      description: "Arms crossed on your chest, sit all the way up and lower back down.",
+      description: "Hands behind your head, elbows out: sit all the way up and lower back down. Each full sit-up is one rep.",
       minutes: 3
     },
     {
@@ -128,93 +110,15 @@ export const WORKOUT_SUGGESTIONS = {
   Plyometrics: [
     {
       group: "Jumps in place",
-      name: "Pogo hops",
-      description: "Bounce on the balls of your feet with stiff ankles, off the ground again as fast as you can.",
-      minutes: 2
-    },
-    {
-      group: "Jumps in place",
-      name: "Repeated tuck jumps",
-      description: "Hold your hands out at chest height and drive both knees up to touch them, then rebound straight into the next one.",
-      minutes: 2
-    },
-    {
-      group: "Jumps in place",
       name: "Jump squats",
       description: "Squat down, swing your arms up and jump as high as you can, land softly back into the squat and go again.",
       minutes: 2
-    },
-    {
-      group: "Jumps in place",
-      name: "Split-squat jumps",
-      description: "From a lunge, jump and switch legs in the air, land in a lunge and jump again straight away.",
-      minutes: 3
-    },
-    {
-      group: "Standing jumps",
-      name: "Countermovement jumps",
-      description: "Dip quickly and jump straight up as high as you can. Land, reset and repeat.",
-      minutes: 3
     },
     {
       group: "Standing jumps",
       name: "Tuck jumps",
       description: "Hold your hands out at chest height and jump, driving both knees up to touch them. Land, reset and repeat.",
       minutes: 2
-    },
-    {
-      group: "Standing jumps",
-      name: "Standing broad jumps",
-      description: "From both feet, swing your arms and jump forward as far as you can. Stick the landing, then reset.",
-      minutes: 3
-    },
-    {
-      group: "Standing jumps",
-      name: "Standing lateral jumps",
-      description: "Jump sideways as far as you can from both feet, stick the landing, then jump back.",
-      minutes: 3
-    },
-    {
-      group: "Standing jumps",
-      name: "Single-leg vertical jumps",
-      description: "On one leg, jump straight up as high as you can, land on the same leg and reset. Switch legs.",
-      minutes: 3
-    },
-    {
-      group: "Multiple hops & jumps",
-      name: "Hurdle hops",
-      description: "Two-footed hops over a row of low hurdles or cones, rebounding straight into the next one.",
-      minutes: 3
-    },
-    {
-      group: "Multiple hops & jumps",
-      name: "Lateral line hops",
-      description: "Feet together, hop side to side over a line, spending as little time on the ground as possible.",
-      minutes: 2
-    },
-    {
-      group: "Multiple hops & jumps",
-      name: "Zig-zag hops",
-      description: "Two-footed hops diagonally left and right down a line of cones, rebounding off each landing.",
-      minutes: 3
-    },
-    {
-      group: "Multiple hops & jumps",
-      name: "Single-leg hops",
-      description: "Hop forward on one leg, rebounding quickly off each landing, then switch legs.",
-      minutes: 3
-    },
-    {
-      group: "Multiple hops & jumps",
-      name: "Continuous broad jumps",
-      description: "Broad jump forward, then rebound straight into the next one with as little ground time as possible.",
-      minutes: 3
-    },
-    {
-      group: "Bounds",
-      name: "Alternate-leg bounding",
-      description: "Exaggerated running strides: drive off one leg, fly forward and land on the other, then go again.",
-      minutes: 3
     },
     {
       group: "Bounds",
@@ -236,48 +140,8 @@ export const WORKOUT_SUGGESTIONS = {
     },
     {
       group: "Box drills",
-      name: "Lateral box jumps",
-      description: "Stand beside the box and jump sideways onto it, land softly, step down and repeat on the other side.",
-      minutes: 4
-    },
-    {
-      group: "Box drills",
       name: "Single-leg box jumps",
       description: "Jump from one leg onto a low box, land on the same leg, step down and reset. Switch legs.",
-      minutes: 4
-    },
-    {
-      group: "Depth jumps",
-      name: "Depth jumps",
-      description: "Step (don't jump) off a box, and the moment your feet land, jump straight up as high as you can.",
-      minutes: 4
-    },
-    {
-      group: "Depth jumps",
-      name: "Depth jump to broad jump",
-      description: "Step off a box and, as soon as you land, jump forward as far as you can. Climb back up and reset.",
-      minutes: 4
-    }
-  ],
-  Agility: [
-    {
-      name: "Side shuffles",
-      description: "Shuffle sideways in a low stance without crossing your feet.",
-      minutes: 3
-    },
-    {
-      name: "Carioca",
-      description: "Move sideways, crossing one foot in front and then behind the other.",
-      minutes: 3
-    },
-    {
-      name: "Zig-zag shuffle",
-      description: "Shuffle diagonally between markers, changing direction at each one.",
-      minutes: 4
-    },
-    {
-      name: "Line shuffle touches",
-      description: "Shuffle between two lines about 5 m apart, touching each line.",
       minutes: 4
     }
   ],
@@ -375,18 +239,24 @@ export function searchWorkouts(query, current) {
   return out.sort((a, b) => b.score - a.score)
 }
 
-/** Drill types whose reps / jumps the watch counts, so a sets × reps target makes sense. */
-/** Every drill type can have sets × reps (as Plyometrics). Same as the phone app. */
-export const drillHasSetsReps = () => true
+/** Drill types that can have sets × reps: not Warm-up or Running (removed 2026-12-01). Same as the phone app. */
+export const drillHasSetsReps = (c) => c !== "Warm-up" && c !== "Running"
 /** Sets the watch can't count (runs, shuttles, stretches…): the athlete taps "Set done". */
-export const drillSetsByHand = (c) => !(c === "Strength" || c === "Plyometrics")
+/** Workouts the watch counts in cones: the zig-zag shuffle (one rep = one cone). Same as the phone app. */
+export const drillCountsCones = (workouts) => {
+  const n = String(workouts ?? "").toLowerCase().replace(/-/g, " ")
+  return (n.includes("zig zag") || n.includes("zigzag")) && n.includes("shuffle")
+}
+export const drillSetsByHand = (c, workouts) => !(c === "Strength" || c === "Plyometrics" || drillCountsCones(workouts))
 
 /** Rest after a drill before the next one, in seconds (3 minutes unless the coach set one). Same as the phone app. */
 export const restAfterDrill = (d) => {
   const r = Number(d?.restAfterSeconds)
   return d?.restAfterSeconds == null || !Number.isFinite(r) || r < 0 ? 180 : Math.round(r)
 }
-export const drillCountUnit = (c) => (c === "Plyometrics" ? "jumps" : "reps")
+export const drillCountUnit = (c, workouts) => (c === "Plyometrics" ? "jumps" : drillCountsCones(workouts) ? "cones" : "reps")
+/** The workouts of a drill being edited (picked workouts, else its saved name). */
+export const drillWorkoutNames = (d) => (d?.workouts ?? []).join(", ") || d?.name || ""
 export function drillTargetTotal(d) {
   const sets = Number(d?.sets), reps = Number(d?.reps)
   if (!Number.isFinite(sets) || !Number.isFinite(reps) || sets <= 0 || reps <= 0) return null

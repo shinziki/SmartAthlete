@@ -7,7 +7,7 @@ import { PageHeader } from './ui'
 import { clockMinutes } from './useCoachData'
 import {
   CATEGORY_CONFIG, DRILL_CATEGORIES, SENSORS, TRACKS, WORKOUT_SUGGESTIONS, normalizeCategory,
-  drillCountUnit, drillHasSetsReps, drillSetsByHand, drillTargetTotal, restAfterDrill, searchWorkouts,
+  drillCountUnit, drillHasSetsReps, drillSetsByHand, drillTargetTotal, drillWorkoutNames, restAfterDrill, searchWorkouts,
 } from './drillPlan'
 
 /**
@@ -188,7 +188,7 @@ function RestPicker({ label, value, onChange, icon }) {
 }
 
 function SetsReps({ drill, color, onChange, expanded, onExpand }) {
-  const unit = drillCountUnit(drill.category)
+  const unit = drillCountUnit(drill.category, drillWorkoutNames(drill))
   const total = drillTargetTotal(drill)
   if (total == null) {
     return (
@@ -222,9 +222,9 @@ function SetsReps({ drill, color, onChange, expanded, onExpand }) {
         <button type="button" className="btn btn-link btn-sm text-danger p-0 fw-semibold text-decoration-none" onClick={() => onChange({ sets: undefined, reps: undefined, restSeconds: undefined })}>Remove</button>
       </div>
       <Stepper label="Sets" value={drill.sets ?? 0} min={1} max={10} step={1} onChange={(v) => onChange({ sets: v })} />
-      <Stepper label={unit === 'jumps' ? 'Jumps per set' : 'Reps per set'} value={drill.reps ?? 0} min={1} max={100} step={1} onChange={(v) => onChange({ reps: v })} />
+      <Stepper label={unit === 'jumps' ? 'Jumps per set' : unit === 'cones' ? 'Cones per set' : 'Reps per set'} value={drill.reps ?? 0} min={1} max={100} step={1} onChange={(v) => onChange({ reps: v })} />
       <Stepper label="Rest between sets" value={drill.restSeconds ?? 0} min={0} max={300} step={15} suffix="s" onChange={(v) => onChange({ restSeconds: v })} />
-      <div className="small text-muted">Done one set at a time: {drillSetsByHand(drill.category) ? 'the athlete taps Set done on the watch after each set' : `the watch counts each set's ${unit}`}, then rests before the next set. Workload (ACWR) still uses the drill time.</div>
+      <div className="small text-muted">Done one set at a time: {drillSetsByHand(drill.category, drillWorkoutNames(drill)) ? 'the athlete taps Set done on the watch after each set' : `the watch counts each set's ${unit}`}, then rests before the next set. Workload (ACWR) still uses the drill time.</div>
     </div>
   )
 }
@@ -290,7 +290,7 @@ function DrillSummary({ drill, index, isLast, onEdit, onRemove }) {
   const rest = restAfterDrill(drill)
   const details = [
     `${Number(drill.durationMinutes) || 0} min`,
-    drillTargetTotal(drill) != null ? `${drill.sets} sets × ${drill.reps} ${drillCountUnit(drill.category)}` : null,
+    drillHasSetsReps(drill.category) && drillTargetTotal(drill) != null ? `${drill.sets} sets × ${drill.reps} ${drillCountUnit(drill.category, drillWorkoutNames(drill))}` : null,
     isLast ? null : rest > 0 ? `${formatRest(rest)} rest after` : 'no rest after',
   ].filter(Boolean).join(' · ')
   return (
@@ -604,7 +604,11 @@ export function AddSession({ user, session = null, onCancel, onCreated, onSaved 
       // Old drill types (e.g. Jumping) open as the type they're done as now; their workouts
       // aren't in that type's list, so they're picked again (as on the phone)
       const category = normalizeCategory(d.category)
-      return { ...d, id: d.id || newId(), category, ...(category === d.category ? {} : { workouts: [] }) }
+      return {
+        ...d, id: d.id || newId(), category, ...(category === d.category ? {} : { workouts: [] }),
+        // Warm-up and Running no longer have sets × reps
+        ...(drillHasSetsReps(category) ? {} : { sets: undefined, reps: undefined, restSeconds: undefined }),
+      }
     }))
   const [saving, setSaving] = useState(false)
   const [searchingVenue, setSearchingVenue] = useState(false)
