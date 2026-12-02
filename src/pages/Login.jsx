@@ -126,7 +126,7 @@ function Login({ onToggle, onLogin }) {
         </div>
 
         <h1 className="brand-tagline">
-          Objective training data, from the wrist to the whiteboard.
+          Train smarter, track every session.
         </h1>
       </div>
 

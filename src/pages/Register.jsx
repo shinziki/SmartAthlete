@@ -107,7 +107,7 @@ function Register({ onToggle }) {
         </div>
 
         <h1 className="brand-tagline">
-          Join the team. Start tracking smarter.
+          Train smarter, track every session.
         </h1>
       </div>
 
