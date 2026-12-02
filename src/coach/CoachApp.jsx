@@ -169,7 +169,7 @@ export default function CoachApp({ user, onLogout }) {
             <i className="bi bi-list fs-4" />
           </button>
           <span className="sa-logo"><i className="bi bi-person-fill" /></span>
-          <span className="sa-brand">SmartAthlete</span>
+          <span className="sa-brand">SmartLit</span>
           <span className="sa-brand-sub d-none d-sm-inline">EVSU ORMOC</span>
         </div>
         <div className="d-flex align-items-center gap-2">

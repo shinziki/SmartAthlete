@@ -46,10 +46,10 @@ export function Dashboard({ d, go }) {
       <PageHeader crumb="Dashboard" title="Team overview" />
       <LiveNow
         d={d}
-        onOpenSession={(id) => {
+        onOpenSession={(id, athleteId) => {
           go('sessions')
           // Sessions opens the session named in the address when it mounts
-          window.history.replaceState(null, '', `#session-${id}`)
+          window.history.replaceState(null, '', `#session-${id}${athleteId != null ? `-athlete-${athleteId}` : ''}`)
         }}
       />
       <StatRow items={[
@@ -287,8 +287,8 @@ export function Athletes({ d, onChanged }) {
 
 /* ------------------------------ Sessions ------------------------------ */
 
-/** The session open in the detail view, from the address (#session-12), or null. */
-const sessionIdFromHash = () => (window.location.hash.match(/^#session-(\d+)$/) || [])[1] || null
+/** The session open in the detail view, from the address (#session-12, or #session-12-athlete-34 at that athlete's live screen), or null. */
+const sessionIdFromHash = () => (window.location.hash.match(/^#session-(\d+)(?:-athlete-\d+)?$/) || [])[1] || null
 const ADD_HASH = '#add-session'
 const addingFromHash = () => window.location.hash === ADD_HASH
 /** The session being edited, from the address (#edit-session-12), or null. */

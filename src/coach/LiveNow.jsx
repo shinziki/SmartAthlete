@@ -6,7 +6,7 @@ import { ago, clockOf, isStale, keyOf, lastSeen, liveSeconds, presenceOf, useLiv
 
 /**
  * Dashboard: everyone training today, live. Hidden when no one has started a session today.
- * `onOpenSession(id)` opens that session's page.
+ * `onOpenSession(id, athleteId)` opens that session's page at the athlete's live screen.
  */
 export function LiveNow({ d, onOpenSession }) {
   const today = dayKey(Date.now())
@@ -43,7 +43,7 @@ export function LiveNow({ d, onOpenSession }) {
           </thead>
           <tbody>
             {list.map(({ p, pres, a }) => (
-              <tr key={keyOf(p)} className="sa-row-link" onClick={() => onOpenSession?.(p.session_id)}>
+              <tr key={keyOf(p)} className="sa-row-link" onClick={() => onOpenSession?.(p.session_id, p.athlete_id)}>
                 <td>
                   <div className="d-flex align-items-center gap-2">
                     <Avatar ini={a?.ini || '?'} src={a?.photo} small />

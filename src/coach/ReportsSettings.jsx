@@ -24,7 +24,7 @@ async function downloadPdf(name, { title, subtitle, stats, cols, rows }) {
   const left = 36
 
   doc.setFont('helvetica', 'bold').setFontSize(9).setTextColor(...green)
-  doc.text('SMARTATHLETE', left, 40)
+  doc.text('SMARTLIT', left, 40)
   doc.setFontSize(18).setTextColor(15, 23, 42)
   doc.text(title, left, 62)
   doc.setFont('helvetica', 'normal').setFontSize(10).setTextColor(71, 85, 105)
@@ -222,7 +222,7 @@ export function Reports({ d, user }) {
 
       <div className="sa-print-area">
         <div className="sa-print-head">
-          <strong>SmartAthlete &middot; EVSU Ormoc</strong> &mdash; {REPORTS[type].label}<br />
+          <strong>SmartLit &middot; EVSU Ormoc</strong> &mdash; {REPORTS[type].label}<br />
           <span>Period {from} to {to} &middot; Prepared by {coach} &middot; Generated {new Date().toLocaleString()}</span>
         </div>
         <StatRow items={report.stats} />

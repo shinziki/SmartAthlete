@@ -100,9 +100,9 @@ function Register({ onToggle }) {
       <div className="login-brand-panel">
         <div className="brand-header">
           <div className="brand-logo">
-            <img src="/app-icon.png" alt="SmartAthlete" />
+            <img src="/app-icon.png" alt="SmartLit" />
           </div>
-          <span className="brand-name">SmartAthlete</span>
+          <span className="brand-name">SmartLit</span>
           <span className="brand-subtitle">EVSU ORMOC</span>
         </div>
 

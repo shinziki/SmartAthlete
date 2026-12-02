@@ -1,4 +1,5 @@
-import { Fragment, useEffect, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
+import { LiveAthletes, showsLive } from './LiveAthlete'
 import { supabase } from '../supabaseClient'
 import { Avatar, Badge, PageHeader, StatRow } from './ui'
 import { clockOf, liveSeconds, presenceOf, useLiveSessions, useNow } from './liveData'
@@ -100,6 +101,28 @@ export function SessionDetail({ d, session: s, onBack, onEdit, onDelete }) {
   const now = useNow(1000, training)
   const [openRow, setOpenRow] = useState(null)
 
+  // Opened for one athlete (Dashboard "Live now", #session-12-athlete-34): their live screen,
+  // once it's on the page
+  const focusAthlete = useRef((window.location.hash.match(/-athlete-(\d+)$/) || [])[1] || null)
+  const liveIds = live.progress.filter((p) => showsLive(p, now)).map((p) => p.athlete_id).join(',')
+  useEffect(() => {
+    const id = focusAthlete.current
+    const el = id && document.getElementById(`live-athlete-${id}`)
+    if (!el) return
+    focusAthlete.current = null
+    // After the Sessions page's own scroll to the top
+    const t = setTimeout(() => {
+      el.scrollIntoView({ behavior: 'instant', block: 'start' })
+      el.classList.add('sa-lv-focus')
+      setTimeout(() => el.classList.remove('sa-lv-focus'), 2500)
+    }, 50)
+    return () => clearTimeout(t)
+  }, [liveIds])
+  const showLive = (athleteId) => {
+    const el = document.getElementById(`live-athlete-${athleteId}`)
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+
   if (!s) {
     return (
       <>
@@ -198,6 +221,8 @@ export function SessionDetail({ d, session: s, onBack, onEdit, onDelete }) {
         <span><i className={`bi ${s.location_type === 'at_home' ? 'bi-house' : 'bi-geo-alt'}`} />{s.location_type === 'at_home' ? 'At home' : s.venue_name || 'Venue'}</span>
         {coach && <span><i className="bi bi-person-badge" />{coach}</span>}
       </div>
+
+      {isToday && <LiveAthletes d={d} session={s} progress={live.progress} attendees={live.attendees} now={now} />}
 
       <StatRow items={[
         { label: 'Checked in', value: extras.loading ? '…' : `${checkedIn.length}/${roster}`, note: extras.failed ? 'couldn’t load check-ins' : checkedIn.some((a) => a.status === 'late') ? `${checkedIn.filter((a) => a.status === 'late').length} late` : 'athletes', noteClass: extras.failed ? 'text-danger-sa' : '' },
@@ -325,6 +350,11 @@ export function SessionDetail({ d, session: s, onBack, onEdit, onDelete }) {
                       <td>
                         <Badge color={r.result[1]} dot>{r.result[0]}</Badge>
                         {r.result[2] && <div className="sa-card-sub">{r.result[2]}</div>}
+                        {isToday && r.prog && showsLive(r.prog, now) && (
+                          <button type="button" className="btn btn-link btn-sm p-0 sa-link" onClick={(e) => { e.stopPropagation(); showLive(r.athleteId) }}>
+                            <i className="bi bi-broadcast me-1" />Live view
+                          </button>
+                        )}
                       </td>
                       <td style={{ fontVariantNumeric: 'tabular-nums' }}>{r.rec ? mmss(r.rec.total_seconds) : r.prog?.status === 'in_progress' ? clockOf(liveSeconds(r.prog, now)) : '—'}</td>
                       <td className="fw-semibold">{r.rec ? fmt(r.rec.player_load_au) : '—'}</td>
