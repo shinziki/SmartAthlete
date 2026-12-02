@@ -95,16 +95,12 @@ function Register({ onToggle }) {
   }
 
   return (
-    <div className="login-page">
+    <div className="login-page login-page--scroll-form">
       {/* Left Branding Panel */}
       <div className="login-brand-panel">
         <div className="brand-header">
           <div className="brand-logo">
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M12 2L2 7l10 5 10-5-10-5z" />
-              <path d="M2 17l10 5 10-5" />
-              <path d="M2 12l10 5 10-5" />
-            </svg>
+            <img src="/app-icon.png" alt="SmartAthlete" />
           </div>
           <span className="brand-name">SmartAthlete</span>
           <span className="brand-subtitle">EVSU ORMOC</span>

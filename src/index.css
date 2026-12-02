@@ -102,19 +102,17 @@ body {
 .brand-logo {
   width: 44px;
   height: 44px;
-  background: rgba(255, 255, 255, 0.15);
-  border-radius: 10px;
   display: flex;
   align-items: center;
   justify-content: center;
-  backdrop-filter: blur(10px);
-  border: 1px solid rgba(255, 255, 255, 0.1);
 }
 
-.brand-logo svg {
-  width: 24px;
-  height: 24px;
-  color: var(--white);
+/* App icon (same artwork as the mobile app icon) */
+.brand-logo img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
 }
 
 .brand-name {
@@ -433,6 +431,24 @@ body {
 
 .form-fade {
   animation: fadeSlideIn 0.35s ease-out;
+}
+
+/* Register: branding panel stays put, only the form column scrolls (desktop widths) */
+@media (min-width: 901px) {
+  .login-page--scroll-form {
+    height: 100vh;
+    overflow: hidden;
+  }
+
+  .login-page--scroll-form .login-form-panel {
+    overflow-y: auto;
+    align-items: flex-start;
+  }
+
+  /* Centred when it fits, top-aligned (not clipped) when it overflows */
+  .login-page--scroll-form .login-form-container {
+    margin: auto 0;
+  }
 }
 
 /* ===== Responsive ===== */
