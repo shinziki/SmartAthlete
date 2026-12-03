@@ -87,12 +87,8 @@ body:has(.coach-app[data-theme="dark"]) { background: #0d131a; }
   border-bottom: 1px solid var(--sa-border);
   position: sticky; top: 0; z-index: 1030;
 }
-.sa-logo {
-  width: 30px; height: 30px; border-radius: 8px;
-  background: var(--sa-primary); color: #fff;
-  display: inline-flex; align-items: center; justify-content: center;
-  font-size: 1rem;
-}
+/* The app icon (same artwork as the mobile app's) */
+.sa-logo { width: 30px; height: 30px; object-fit: contain; display: inline-block; }
 .sa-brand { font-weight: 700; letter-spacing: -0.2px; }
 .sa-brand-sub { font-size: 0.65rem; font-weight: 700; letter-spacing: 1px; color: var(--sa-primary-dark); }
 .sa-chip {
@@ -326,11 +322,24 @@ body:has(.coach-app[data-theme="dark"]) { background: #0d131a; }
 .sa-report-type { cursor: pointer; transition: border-color .15s, box-shadow .15s, transform .15s; }
 .sa-report-type:hover { transform: translateY(-2px); box-shadow: 0 6px 16px rgba(16,24,40,.08); }
 .sa-report-type.active { border-color: var(--sa-primary); box-shadow: 0 0 0 2px rgba(15,138,106,.18); background: var(--sa-primary-soft); }
-.sa-print-head { display: none; margin-bottom: 12px; font-size: 0.8rem; }
+.sa-print-head { display: none; margin-bottom: 16px; font-size: 0.8rem; text-align: center; color: #475569; }
+.sa-print-logos { display: flex; justify-content: center; align-items: center; gap: 18px; margin-bottom: 10px; }
+.sa-print-logos img { width: 64px; height: 64px; object-fit: contain; }
+.sa-print-kicker { font-size: 0.7rem; font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase; color: #1b5e3b; }
+.sa-print-title { font-size: 1.4rem; font-weight: 700; color: #0f172a; margin: 2px 0 4px; }
 
 @media print {
+  /* No browser header / footer (they printed the tab title and the address): the page
+     margin is our own padding instead, repeated on every printed page */
+  @page { margin: 0; }
   .sa-topbar, .sa-sidebar, .sa-noprint, .sa-offcanvas, .offcanvas-backdrop, .sa-crumb, .sa-title, .btn { display: none !important; }
-  .coach-app, .sa-content { background: #fff !important; padding: 0 !important; }
+  .coach-app { background: #fff !important; }
+  .sa-content {
+    background: #fff !important;
+    padding: 14mm 12mm !important;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+  }
   .sa-print-head { display: block; }
   .sa-card { box-shadow: none; }
 }
@@ -414,94 +423,23 @@ body:has(.coach-app[data-theme="dark"]) { background: #0d131a; }
   .sa-live-dot { animation: none; }
 }
 
-/* Each athlete's live screen (LiveAthlete.jsx, same layout as the mobile app's live view) */
-.sa-lv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 16px; }
+/* Each athlete's live session (LiveAthlete.jsx), in the portal's card / stat style */
 .sa-lv-card {
   border: 1px solid var(--sa-border);
-  border-radius: 14px;
+  border-radius: 12px;
   padding: 14px;
-  background: var(--sa-surface-2);
+  background: var(--sa-surface);
   scroll-margin-top: 80px;
+  transition: box-shadow .3s;
 }
 .sa-lv-card.sa-lv-focus { box-shadow: 0 0 0 2px var(--sa-primary); }
-.sa-lv-time {
-  padding: 1px 8px;
-  border-radius: 8px;
-  background: var(--sa-primary-soft);
-  color: var(--sa-primary-dark);
-  font-weight: 800;
-  font-size: 0.75rem;
-  font-variant-numeric: tabular-nums;
-}
-.sa-lv-note {
-  display: flex;
-  gap: 8px;
-  align-items: flex-start;
-  padding: 10px 12px;
-  margin-bottom: 10px;
-  border-radius: 10px;
-  background: var(--sa-chip-bg);
-  color: var(--sa-muted);
-  font-size: 0.75rem;
-}
-.sa-lv { display: flex; flex-direction: column; gap: 12px; }
-.sa-lv-drill { border: 1.5px solid; border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 8px; color: #0f172a; }
-.sa-lv-drill-icon {
-  width: 40px;
-  height: 40px;
-  flex: none;
-  border-radius: 50%;
-  background: #fff;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 1.15rem;
-  box-shadow: 0 1px 4px rgba(0,0,0,.08);
-}
-.sa-lv-drill-kicker { font-size: 0.68rem; font-weight: 800; letter-spacing: .5px; }
-.sa-lv-drill-name { font-size: 1.15rem; font-weight: 800; line-height: 1.25; }
-.sa-lv-drill-guide { font-size: 0.78rem; color: #334155; line-height: 1.45; }
-.sa-lv-drill-time { font-size: 1.05rem; font-weight: 800; font-variant-numeric: tabular-nums; }
-.sa-lv-drill-time span { font-size: 0.8rem; font-weight: 600; color: #475569; }
-.sa-lv-rejected { font-size: 0.72rem; font-weight: 700; color: #b45309; }
-.sa-lv-bar { height: 8px; border-radius: 4px; background: rgba(15,23,42,.1); overflow: hidden; }
-.sa-lv-bar span { display: block; height: 100%; border-radius: 4px; transition: width .6s linear; }
-.sa-lv-setrow { margin-top: 6px; font-weight: 800; font-size: 0.85rem; }
-.sa-lv-heroes { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.sa-lv-hero {
-  border: 1.5px solid;
-  border-radius: 16px;
-  padding: 14px;
-  background: var(--sa-surface);
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  min-height: 140px;
-  min-width: 0;
-}
-.sa-lv-hero-icon { width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
-.sa-lv-hero-label { font-size: 0.68rem; font-weight: 700; }
-.sa-lv-hero-value { font-size: 1.9rem; font-weight: 900; letter-spacing: -1px; line-height: 1.1; font-variant-numeric: tabular-nums; }
-.sa-lv-hero-sub { display: flex; gap: 5px; align-items: center; font-size: 0.7rem; color: var(--sa-muted); min-width: 0; }
-.sa-lv-hero-sub span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sa-lv-strip, .sa-lv-totals {
-  border: 1px solid var(--sa-border);
-  border-radius: 14px;
-  padding: 10px 14px;
-  background: var(--sa-surface);
-}
-.sa-lv-strip { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-.sa-lv-heart { color: #d32f2f; font-size: 1.3rem; display: inline-block; }
-.sa-lv-heart.beat { animation: sa-lv-beat .8s ease-in-out infinite; }
-@keyframes sa-lv-beat { 50% { transform: scale(1.18); } }
-.sa-lv-hr { font-size: 1.3rem; font-weight: 800; font-variant-numeric: tabular-nums; }
-.sa-lv-hr small { font-size: 0.72rem; font-weight: 500; color: var(--sa-muted); }
-.sa-lv-zone { font-size: 0.72rem; font-weight: 800; }
-.sa-lv-totals { display: grid; grid-template-columns: repeat(4, 1fr); text-align: center; }
-.sa-lv-total { font-weight: 800; font-size: 0.95rem; font-variant-numeric: tabular-nums; }
+.sa-lv-progress { height: 6px; background: var(--sa-track); }
+.sa-lv-progress .progress-bar { background: var(--sa-primary); transition: width .6s linear; }
+.sa-lv-tile { border: 1px solid var(--sa-border); border-radius: 10px; padding: 8px 10px; height: 100%; background: var(--sa-surface-2); min-width: 0; }
+.sa-lv-tile-value { font-size: 1.3rem; font-weight: 700; letter-spacing: -0.5px; line-height: 1.25; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sa-lv-totals { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; font-size: 0.78rem; padding-top: 8px; border-top: 1px solid var(--sa-row-border); font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: reduce) {
-  .sa-lv-heart.beat { animation: none; }
-  .sa-lv-bar span { transition: none; }
+  .sa-lv-card, .sa-lv-progress .progress-bar { transition: none; }
 }
 
 /* Workouts a drill can't take right now (it already has one, or another drill has this one) */

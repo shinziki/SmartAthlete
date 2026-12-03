@@ -42,6 +42,11 @@ function App() {
     return () => window.removeEventListener('storage', onStorage)
   }, [])
 
+  // Tab title while signed out (the portal sets its own per page)
+  useEffect(() => {
+    if (!user) document.title = page === 'login' ? 'SmartLit | Sign In' : 'SmartLit | Create account'
+  }, [user, page])
+
   const togglePage = () => {
     setPage((prev) => (prev === 'login' ? 'register' : 'login'))
   }

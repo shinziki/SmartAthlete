@@ -6,7 +6,7 @@ import { ago, clockOf, isStale, keyOf, lastSeen, liveSeconds, presenceOf, useLiv
 
 /**
  * Dashboard: everyone training today, live. Hidden when no one has started a session today.
- * `onOpenSession(id, athleteId)` opens that session's page at the athlete's live screen.
+ * `onOpenSession(id, athleteId)` opens that athlete's live session on its own page.
  */
 export function LiveNow({ d, onOpenSession }) {
   const today = dayKey(Date.now())

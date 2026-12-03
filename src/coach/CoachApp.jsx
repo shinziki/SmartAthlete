@@ -150,6 +150,12 @@ export default function CoachApp({ user, onLogout }) {
   const current = nav.some((g) => g.items.some((i) => i.id === page)) ? page : 'dashboard'
   const shown = data
 
+  // Tab title: the open page (it was left at "Sign In", which browsers also print on reports)
+  const currentLabel = nav.flatMap((g) => g.items).find((i) => i.id === current)?.label
+  useEffect(() => {
+    document.title = `SmartLit | ${currentLabel || 'Coach portal'}`
+  }, [currentLabel])
+
   const views = shown && {
     dashboard: <Dashboard d={shown} go={select} />,
     athletes: <Athletes d={shown} onChanged={reload} />,
@@ -168,7 +174,7 @@ export default function CoachApp({ user, onLogout }) {
           <button className="btn btn-sm d-lg-none border-0 p-0 me-1" aria-label="Menu" onClick={() => setMenuOpen((o) => !o)}>
             <i className="bi bi-list fs-4" />
           </button>
-          <span className="sa-logo"><i className="bi bi-person-fill" /></span>
+          <img className="sa-logo" src="/app-icon.png" alt="" />
           <span className="sa-brand">SmartLit</span>
           <span className="sa-brand-sub d-none d-sm-inline">EVSU ORMOC</span>
         </div>

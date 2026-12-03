@@ -15,23 +15,57 @@ function downloadCsv(name, cols, rows) {
   document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url)
 }
 
+/** The report's logos, top centre: the app icon and the EVSU seal (both in Web/public). */
+const REPORT_LOGOS = [
+  { src: '/app-icon.png', alt: 'SmartLit' },
+  { src: '/evsu-logo.png', alt: 'Eastern Visayas State University' },
+]
+
+/** An image from the site as a data URL, for jsPDF (null if it can't be loaded). */
+async function imageData(src) {
+  try {
+    const blob = await (await fetch(src)).blob()
+    return await new Promise((resolve, reject) => {
+      const r = new FileReader()
+      r.onload = () => resolve(r.result)
+      r.onerror = reject
+      r.readAsDataURL(blob)
+    })
+  } catch {
+    return null
+  }
+}
+
 /** Builds and downloads a real PDF file (landscape A4) with a summary row and a table. */
 async function downloadPdf(name, { title, subtitle, stats, cols, rows }) {
   // Loaded on demand so the PDF libraries don't slow down the dashboard
-  const [{ jsPDF }, { autoTable }] = await Promise.all([import('jspdf'), import('jspdf-autotable')])
-  const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' })
+  const [{ jsPDF }, { autoTable }, logos] = await Promise.all([
+    import('jspdf'),
+    import('jspdf-autotable'),
+    Promise.all(REPORT_LOGOS.map((l) => imageData(l.src))),
+  ])
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4', compress: true })
   const green = [27, 94, 59]
   const left = 36
+  const mid = doc.internal.pageSize.getWidth() / 2
+
+  // Logos, centred above the title
+  const size = 48
+  const gap = 16
+  const shown = logos.filter(Boolean)
+  const rowW = shown.length * size + Math.max(0, shown.length - 1) * gap
+  shown.forEach((img, i) => doc.addImage(img, 'PNG', mid - rowW / 2 + i * (size + gap), 24, size, size))
+  let top = shown.length ? 24 + size + 16 : 40
 
   doc.setFont('helvetica', 'bold').setFontSize(9).setTextColor(...green)
-  doc.text('SMARTLIT', left, 40)
+  doc.text('SMARTLIT · EVSU ORMOC', mid, top, { align: 'center' })
   doc.setFontSize(18).setTextColor(15, 23, 42)
-  doc.text(title, left, 62)
+  doc.text(title, mid, top + 22, { align: 'center' })
   doc.setFont('helvetica', 'normal').setFontSize(10).setTextColor(71, 85, 105)
-  subtitle.forEach((line, i) => doc.text(line, left, 80 + i * 14))
+  subtitle.forEach((line, i) => doc.text(line, mid, top + 40 + i * 14, { align: 'center' }))
 
   // Summary boxes
-  let y = 80 + subtitle.length * 14 + 8
+  let y = top + 40 + subtitle.length * 14 + 8
   const boxW = 150
   stats.forEach((st, i) => {
     const x = left + i * (boxW + 10)
@@ -222,8 +256,12 @@ export function Reports({ d, user }) {
 
       <div className="sa-print-area">
         <div className="sa-print-head">
-          <strong>SmartLit &middot; EVSU Ormoc</strong> &mdash; {REPORTS[type].label}<br />
-          <span>Period {from} to {to} &middot; Prepared by {coach} &middot; Generated {new Date().toLocaleString()}</span>
+          <div className="sa-print-logos">
+            {REPORT_LOGOS.map((l) => <img key={l.src} src={l.src} alt={l.alt} />)}
+          </div>
+          <div className="sa-print-kicker">SmartLit &middot; EVSU Ormoc</div>
+          <div className="sa-print-title">{type === 'athlete' && athlete ? `${REPORTS[type].label}: ${athlete.name}` : REPORTS[type].label}</div>
+          <div>Period {from} to {to} &middot; Prepared by {coach} &middot; Generated {new Date().toLocaleString()}</div>
         </div>
         <StatRow items={report.stats} />
         <div className="sa-card p-3">

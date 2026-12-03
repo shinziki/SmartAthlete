@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { PageHeader, StatRow, Badge, Avatar } from './ui'
 import { FATIGUE_LEVELS } from './fatigue'
 import { readinessBadge, readinessOf, acwrBarClass, metricsForSession, saveJerseyNumber, saveTeam, sessionEnded, JERSEY_NUMBER_PATTERN } from './useCoachData'
@@ -230,6 +230,146 @@ function TeamCell({ athlete, onSaved }) {
 
 const injuryText = (list) => list.map((i) => `${i.injury}${i.body_part ? ` (${i.body_part})` : ''}${i.injured_on ? ` · ${i.injured_on}` : ''} · ${i.status}`).join(String.fromCharCode(10))
 
+const avgOf = (xs) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : null)
+const longDay = (t) => (t ? new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '—')
+const minsOf = (sec) => (sec == null ? '—' : `${Math.floor(sec / 60)}m ${String(Math.round(sec % 60)).padStart(2, '0')}s`)
+
+/** Everything known about one athlete: profile, workload and readiness, totals, injuries, recent sessions. */
+function AthleteDetail({ a, d }) {
+  const mine = d.metrics
+    .filter((m) => m.athlete_id === a.id)
+    .sort((x, y) => new Date(y.completed_at || y.created_at) - new Date(x.completed_at || x.created_at))
+  const nums = (k) => mine.map((m) => Number(m[k])).filter((v) => Number.isFinite(v) && v > 0)
+  const sum = (k) => nums(k).reduce((s, v) => s + v, 0)
+  const avgHr = avgOf(nums('avg_heart_rate'))
+  const peakHr = Math.max(0, ...nums('max_heart_rate'))
+  const rpe = avgOf(mine.map((m) => Number(m.session_rpe)).filter((v) => Number.isFinite(v)))
+  const meters = sum('meters')
+  const bmi = a.height_cm && a.weight_kg ? a.weight_kg / (a.height_cm / 100) ** 2 : null
+  const training = (d.progress || []).some((p) => p.athlete_id === a.id && p.status === 'in_progress')
+  const topFactors = [...(a.fatigue.factors || [])].sort((x, y) => y.points / y.max - x.points / x.max).slice(0, 3)
+
+  return (
+    <div className="py-2">
+      <div className="row g-3">
+        <div className="col-lg-4">
+          <div className="sa-card p-3 h-100">
+            <div className="d-flex justify-content-between align-items-baseline mb-2">
+              <div className="sa-card-title">Profile</div>
+              {training && <Badge color="green" dot>Training now</Badge>}
+            </div>
+            <dl className="sa-kv">
+              <dt>Full name</dt><dd>{[a.firstName, a.middleName, a.lastName].filter(Boolean).join(' ')}</dd>
+              <dt>Username</dt><dd>{a.username || '—'}</dd>
+              <dt>Jersey</dt><dd>{a.jersey_number != null && a.jersey_number !== '' ? `#${a.jersey_number}` : '—'}</dd>
+              <dt>Team</dt><dd>{a.team || '—'}</dd>
+              <dt>Position</dt><dd>{a.position || '—'}</dd>
+              <dt>Gender</dt><dd>{a.gender || '—'}</dd>
+              <dt>Birthdate</dt><dd>{a.birthdate ? `${longDay(a.birthdate + 'T00:00:00')} · ${a.age ?? '—'} yrs` : '—'}</dd>
+              <dt>Height</dt><dd>{a.height_cm ? `${a.height_cm} cm` : '—'}</dd>
+              <dt>Weight</dt><dd>{a.weight_kg ? `${a.weight_kg} kg` : '—'}</dd>
+              <dt>BMI</dt><dd>{bmi ? bmi.toFixed(1) : '—'}</dd>
+            </dl>
+          </div>
+        </div>
+        <div className="col-lg-4">
+          <div className="sa-card p-3 h-100">
+            <div className="sa-card-title mb-2">Workload &amp; readiness</div>
+            <dl className="sa-kv">
+              <dt>Readiness</dt><dd>{readinessEl(a.readiness)}</dd>
+              <dt>ACWR</dt><dd className={a.acwr != null ? teamZoneClass[readinessOf(a.acwr)] || '' : ''}>{a.acwr != null ? fmt(a.acwr, 2) : `building baseline (${a.baselineDays}/28 days)`}</dd>
+              <dt>Acute load</dt><dd>{fmt(a.acute)} AU <span className="sa-card-sub">last 7 days</span></dd>
+              <dt>Chronic load</dt><dd>{fmt(a.chronic)} AU <span className="sa-card-sub">weekly avg, 28 days</span></dd>
+              <dt>Trend</dt><dd>{a.trend === 'rising' ? <span className="text-warn"><i className="bi bi-arrow-up-right me-1" />Rising</span> : 'Steady'}</dd>
+              <dt>Fatigue</dt><dd>{fatigueEl(a.fatigue)}</dd>
+              <dt>Advice</dt><dd>{a.focus}</dd>
+            </dl>
+            {topFactors.length > 0 && (
+              <div className="mt-2">
+                <div className="sa-card-sub mb-1">What drives the fatigue score</div>
+                {topFactors.map((f) => (
+                  <div key={f.key || f.label} className="mb-1">
+                    <div className="d-flex justify-content-between small"><span>{f.label}</span><span className="sa-card-sub">{f.points}/{f.max}</span></div>
+                    <div className="progress sa-lv-progress" role="progressbar" aria-label={f.label} aria-valuenow={f.points} aria-valuemin={0} aria-valuemax={f.max}>
+                      <div className="progress-bar" style={{ width: `${Math.round((f.points / f.max) * 100)}%` }} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+        <div className="col-lg-4">
+          <div className="sa-card p-3 h-100">
+            <div className="sa-card-title mb-2">Training totals</div>
+            <dl className="sa-kv">
+              <dt>Sessions</dt><dd>{mine.length} <span className="sa-card-sub">· {a.sessionsWk} this week</span></dd>
+              <dt>Last session</dt><dd>{mine[0] ? `${longDay(mine[0].completed_at || mine[0].created_at)} · ${mine[0].session_title || 'Session'}` : '—'}</dd>
+              <dt>Time trained</dt><dd>{mine.length ? `${Math.round(sum('total_seconds') / 60)} min` : '—'}</dd>
+              <dt>Avg load</dt><dd>{mine.length ? `${fmt(a.avgLoad)} AU` : '—'}</dd>
+              <dt>Avg effort</dt><dd>{rpe != null ? `RPE ${rpe.toFixed(1)} / 10` : '—'}</dd>
+              <dt>Heart rate</dt><dd>{avgHr ? `${Math.round(avgHr)} bpm avg · ${peakHr} peak` : '—'}</dd>
+              <dt>Distance</dt><dd>{meters ? (meters >= 1000 ? `${(meters / 1000).toFixed(2)} km` : `${Math.round(meters)} m`) : '—'}</dd>
+              <dt>Steps</dt><dd>{mine.length ? sum('steps').toLocaleString() : '—'}</dd>
+              <dt>Jumps</dt><dd>{mine.length ? sum('jumps').toLocaleString() : '—'}</dd>
+            </dl>
+          </div>
+        </div>
+      </div>
+
+      <div className="row g-3 mt-0">
+        <div className={a.injury_consent && a.injuries.length ? 'col-lg-8' : 'col-12'}>
+          <div className="sa-card p-3 h-100">
+            <div className="d-flex justify-content-between align-items-baseline mb-2">
+              <div className="sa-card-title">Recent sessions</div>
+              <span className="sa-card-sub">last {Math.min(5, mine.length)} of {mine.length}</span>
+            </div>
+            {mine.length === 0 ? (
+              <div className="text-muted small">No recorded sessions yet.</div>
+            ) : (
+              <div className="table-responsive">
+                <table className="table sa-table sa-nowrap mb-0">
+                  <thead><tr><th>Date</th><th>Session</th><th>Duration</th><th>Load</th><th>RPE</th><th>HR avg / max</th><th>Distance</th><th>Jumps</th></tr></thead>
+                  <tbody>
+                    {mine.slice(0, 5).map((m) => (
+                      <tr key={m.id}>
+                        <td>{longDay(m.completed_at || m.created_at)}</td>
+                        <td>{m.session_title || 'Session'}</td>
+                        <td>{minsOf(m.total_seconds)}</td>
+                        <td className="fw-semibold">{fmt(m.player_load_au)} AU</td>
+                        <td>{m.session_rpe != null ? `${m.session_rpe}/10` : '—'}</td>
+                        <td>{m.avg_heart_rate ? `${Math.round(m.avg_heart_rate)}${m.max_heart_rate ? ` / ${Math.round(m.max_heart_rate)}` : ''}` : '—'}</td>
+                        <td>{m.meters ? `${Math.round(m.meters)} m` : '—'}</td>
+                        <td>{m.jumps ?? '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+        {a.injury_consent && a.injuries.length > 0 && (
+          <div className="col-lg-4">
+            <div className="sa-card p-3 h-100">
+              <div className="sa-card-title mb-2">Injuries</div>
+              {a.injuries.map((i) => (
+                <div key={i.id} className="sa-drill">
+                  <div className="flex-grow-1">
+                    <div className="fw-semibold small">{i.injury}{i.body_part ? ` · ${i.body_part}` : ''}</div>
+                    <div className="sa-card-sub">{i.injured_on ? longDay(i.injured_on + 'T00:00:00') : 'Date not given'}</div>
+                  </div>
+                  <Badge color={i.status === 'recovering' ? 'red' : i.status === 'recovered' ? 'green' : 'amber'}>{i.status}</Badge>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
 export function Athletes({ d, onChanged }) {
   const [gender, setGender] = useState('All')
   const [query, setQuery] = useState('')
@@ -238,6 +378,8 @@ export function Athletes({ d, onChanged }) {
     .filter((a) => gender === 'All' || a.gender === gender)
     .filter((a) => !q || a.name.toLowerCase().includes(q) || (a.username || '').toLowerCase().includes(q) || (a.team || '').toLowerCase().includes(q) || a.jersey_number === q)
   const genders = ['All', ...new Set(d.roster.map((a) => a.gender).filter(Boolean))]
+  // The athlete whose details are open under their row
+  const [openId, setOpenId] = useState(null)
   return (
     <>
       <PageHeader crumb="Athletes" title="Roster">
@@ -253,13 +395,22 @@ export function Athletes({ d, onChanged }) {
       <div className="sa-card p-3">
         <div className="table-responsive">
           <table className="table sa-table">
-            <thead><tr><th>#</th><th>Athlete</th><th>Team</th><th>Position</th><th>Ht / Wt</th><th>Gender</th><th>Age</th><th>Injuries</th><th>Sessions</th><th>Avg load</th><th>Readiness</th></tr></thead>
+            <thead><tr><th>#</th><th>Athlete</th><th>Team</th><th>Position</th><th>Ht / Wt</th><th>Gender</th><th>Age</th><th>Injuries</th><th>Sessions</th><th>Avg load</th><th>Readiness</th><th aria-label="Details" /></tr></thead>
             <tbody>
-              {rows.length === 0 && <Empty cols={11} text="No athletes found." />}
-              {rows.map((a) => (
-                <tr key={a.id}>
+              {rows.length === 0 && <Empty cols={12} text="No athletes found." />}
+              {rows.map((a) => {
+                const isOpen = openId === a.id
+                const toggle = () => setOpenId(isOpen ? null : a.id)
+                return (
+                <Fragment key={a.id}>
+                <tr>
                   <td><JerseyCell athlete={a} roster={d.roster} onSaved={onChanged} /></td>
-                  <td><div className="d-flex align-items-center gap-2"><Avatar ini={a.ini} src={a.photo} small /><div>{a.name}<div className="small text-muted">{a.username}</div></div></div></td>
+                  <td>
+                    <button type="button" className="sa-linkbtn d-flex align-items-center gap-2 text-start" onClick={toggle} aria-expanded={isOpen}>
+                      <Avatar ini={a.ini} src={a.photo} small />
+                      <div><span className="fw-semibold">{a.name}</span><div className="small text-muted">{a.username}</div></div>
+                    </button>
+                  </td>
                   <td><TeamCell athlete={a} onSaved={onChanged} /></td>
                   <td>{a.position || '—'}</td>
                   <td className="text-nowrap">{a.height_cm ? `${a.height_cm} cm` : '—'} / {a.weight_kg ? `${a.weight_kg} kg` : '—'}</td>
@@ -275,8 +426,20 @@ export function Athletes({ d, onChanged }) {
                   <td>{a.totalSessions}</td>
                   <td className="text-warn fw-semibold">{fmt(a.avgLoad)} AU</td>
                   <td>{readinessEl(a.readiness)}</td>
+                  <td className="text-end">
+                    <button className="sa-expand" aria-expanded={isOpen} aria-label={`${isOpen ? 'Hide' : 'Show'} details for ${a.name}`} onClick={toggle}>
+                      <i className={`bi ${isOpen ? 'bi-chevron-up' : 'bi-chevron-down'}`} />
+                    </button>
+                  </td>
                 </tr>
-              ))}
+                {isOpen && (
+                  <tr className="sa-subrow">
+                    <td colSpan={12} style={{ whiteSpace: 'normal' }}><AthleteDetail a={a} d={d} /></td>
+                  </tr>
+                )}
+                </Fragment>
+                )
+              })}
             </tbody>
           </table>
         </div>
