@@ -1,6 +1,6 @@
 import { Avatar, Badge } from './ui'
 import { DRILL_CATEGORIES, drillCountsCones, drillHasSetsReps, drillSetsByHand, drillTargetTotal, normalizeCategory } from './drillPlan'
-import { ago, clockOf, isStale, liveSeconds, presenceOf } from './liveData'
+import { ago, clockOf, isLiveNow, isStale, liveSeconds, presenceOf } from './liveData'
 
 /**
  * Each athlete's session, live, in the portal's own look (cards, badges, stat tiles): the
@@ -76,9 +76,8 @@ export function heartRateZone(bpm) {
 
 const EMPTY_DRILL = { steps: 0, meters: 0, jumps: 0, reps: 0, playerLoadAU: 0, avgHeartRate: 0, peakHeartRate: 0, hrRecoveryDrop: 0 }
 
-/** Is this athlete's session worth a live view: training, or finished in the last 30 minutes. */
-export const showsLive = (p, now) =>
-  p?.status === 'in_progress' || (p?.status === 'completed' && now - new Date(p.synced_at || 0).getTime() < 30 * 60_000)
+/** Does this athlete get a live view: only while training right now (see isLiveNow). */
+export const showsLive = (p, now) => isLiveNow(p, now)
 
 /** What the view shows, from an athlete's progress row (mobile live-athlete.tsx). */
 export function liveViewDataOf(p, drills, now) {

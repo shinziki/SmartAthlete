@@ -99,6 +99,18 @@ export function useNow(ms = 1000, active = true) {
 export const lastSeen = (p) => (p?.synced_at ? new Date(p.synced_at).getTime() : 0)
 export const isStale = (p, now) => p?.status !== 'completed' && now - lastSeen(p) > STALE_MS
 
+/**
+ * No upload for this long: the athlete is no longer in a session. Their phone died or the app
+ * was closed without finishing, so the row stays "in progress" in the database for good.
+ */
+export const GONE_MS = 10 * 60_000
+
+/**
+ * Training right now: in progress, and their phone reported recently (a short "No signal" gap
+ * still counts). What the live sections show; finished and abandoned sessions drop out.
+ */
+export const isLiveNow = (p, now) => p?.status === 'in_progress' && now - lastSeen(p) < GONE_MS
+
 /** Session time right now: the last upload's time, kept running until the next one. */
 export function liveSeconds(p, now) {
   const base = Number(p?.elapsed_seconds) || 0

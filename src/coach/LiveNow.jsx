@@ -1,11 +1,11 @@
 import { Avatar, Badge } from './ui'
 import { dayKey } from './useCoachData'
-import { ago, clockOf, isStale, keyOf, lastSeen, liveSeconds, presenceOf, useLiveSessions, useNow } from './liveData'
+import { ago, clockOf, isLiveNow, isStale, keyOf, liveSeconds, presenceOf, useLiveSessions, useNow } from './liveData'
 
 /* ------------------------------ Dashboard card ------------------------------ */
 
 /**
- * Dashboard: everyone training today, live. Hidden when no one has started a session today.
+ * Dashboard: everyone training right now, live. Hidden when no one is training.
  * `onOpenSession(id, athleteId)` opens that athlete's live session on its own page.
  */
 export function LiveNow({ d, onOpenSession }) {
@@ -16,8 +16,9 @@ export function LiveNow({ d, onOpenSession }) {
   const active = rows.some((p) => p.status === 'in_progress')
   const now = useNow(1000, active)
 
-  // Shown while anyone trains today, and for a while after the last one finished
-  const recent = rows.filter((p) => p.status === 'in_progress' || now - lastSeen(p) < 30 * 60_000)
+  // Shown only while someone is training: gone once they finish, or once their phone stops
+  // reporting (a session never finished stays "in progress" in the database)
+  const recent = rows.filter((p) => isLiveNow(p, now))
   if (recent.length === 0) return null
 
   const byId = Object.fromEntries(d.roster.map((a) => [a.id, a]))

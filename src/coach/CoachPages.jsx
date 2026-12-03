@@ -5,6 +5,7 @@ import { readinessBadge, readinessOf, acwrBarClass, metricsForSession, saveJerse
 import { cleanTime, niceDate, statusBadge, typeBadge, typeLabel } from './format'
 import { SessionDetail } from './SessionDetail'
 import { LiveNow } from './LiveNow'
+import { isLiveNow } from './liveData'
 import { AddSession } from './AddSession'
 import { supabase } from '../supabaseClient'
 
@@ -246,7 +247,7 @@ function AthleteDetail({ a, d }) {
   const rpe = avgOf(mine.map((m) => Number(m.session_rpe)).filter((v) => Number.isFinite(v)))
   const meters = sum('meters')
   const bmi = a.height_cm && a.weight_kg ? a.weight_kg / (a.height_cm / 100) ** 2 : null
-  const training = (d.progress || []).some((p) => p.athlete_id === a.id && p.status === 'in_progress')
+  const training = (d.progress || []).some((p) => p.athlete_id === a.id && isLiveNow(p, Date.now()))
   const topFactors = [...(a.fatigue.factors || [])].sort((x, y) => y.points / y.max - x.points / x.max).slice(0, 3)
 
   return (
