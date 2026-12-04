@@ -23,6 +23,7 @@ const distance = (m) => {
 const clock = (t) => (t ? new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : '—')
 const heart = (avg, max) => (num(avg) ? `${Math.round(avg)}${num(max) ? ` / ${Math.round(max)}` : ''}` : '—')
 const count = (v) => (num(v) == null ? '—' : num(v))
+const stepsOf = (v) => (num(v) == null ? '—' : Math.round(num(v)).toLocaleString())
 const avgOf = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null)
 
 /** How each athlete's session ended (supabase_session_end_reason.sql). */
@@ -310,12 +311,12 @@ export function SessionDetail({ d, session: s, onBack, onEdit, onDelete }) {
                 <th>Athlete</th><th>Check-in</th><th>Result</th><th>Time</th>
                 <th title="Effort rating (RPE) × minutes: the load used for ACWR">Session load</th>
                 <th title="Movement measured by the watch's accelerometer">Watch load</th>
-                <th>RPE</th><th>Distance</th><th>HR avg / max</th><th>Jumps</th><th>Sprints</th><th>Identity</th><th aria-label="Details" />
+                <th>RPE</th><th>Steps</th><th>Distance</th><th>HR avg / max</th><th>Jumps</th><th>Sprints</th><th>Identity</th><th aria-label="Details" />
               </tr>
             </thead>
             <tbody>
               {rows.length === 0 && (
-                <tr><td colSpan={13} className="text-center text-muted py-4">No athletes on the roster yet.</td></tr>
+                <tr><td colSpan={14} className="text-center text-muted py-4">No athletes on the roster yet.</td></tr>
               )}
               {rows.map((r) => {
                 const a = rosterById[r.athleteId]
@@ -360,6 +361,12 @@ export function SessionDetail({ d, session: s, onBack, onEdit, onDelete }) {
                       <td className="fw-semibold">{r.rec ? fmt(r.rec.player_load_au) : '—'}</td>
                       <td>{r.rec ? fmt(r.rec.watch_load_au) : r.prog?.status === 'in_progress' ? fmt(r.prog.player_load_au) : '—'}</td>
                       <td>{r.rec && num(r.rec.session_rpe) != null ? `${fmt(r.rec.session_rpe, 0)}/10` : '—'}</td>
+                      <td>
+                        {r.rec ? stepsOf(r.rec.steps)
+                          : r.prog?.status === 'in_progress' && num(r.prog.live_detail?.totals?.steps) != null
+                            ? <span title="So far (live)">{stepsOf(r.prog.live_detail.totals.steps)}</span>
+                            : '—'}
+                      </td>
                       <td>{r.rec ? distance(r.rec.meters) : '—'}</td>
                       <td>
                         {r.rec ? heart(r.rec.avg_heart_rate, r.rec.max_heart_rate)
@@ -396,7 +403,7 @@ export function SessionDetail({ d, session: s, onBack, onEdit, onDelete }) {
                     </tr>
                     {isOpen && (
                       <tr className="sa-subrow">
-                        <td colSpan={13}>
+                        <td colSpan={14}>
                           {breakdown.length > 0 && <DrillBreakdown items={breakdown} rec={r.rec} />}
                           {attempts.length > 0 && <OtherAttempts items={attempts} />}
                         </td>
@@ -423,7 +430,7 @@ function OtherAttempts({ items }) {
       <div className="sa-card-sub mb-2">Other attempts at this session (not counted in the row above)</div>
       <table className="table sa-table sa-nowrap mb-0">
         <thead>
-          <tr><th>Recorded</th><th>Result</th><th>Time</th><th>Session load</th><th>Watch load</th><th>RPE</th><th>Jumps</th></tr>
+          <tr><th>Recorded</th><th>Result</th><th>Time</th><th>Session load</th><th>Watch load</th><th>RPE</th><th>Steps</th><th>Jumps</th></tr>
         </thead>
         <tbody>
           {items.map((m) => {
@@ -436,6 +443,7 @@ function OtherAttempts({ items }) {
                 <td>{fmt(m.player_load_au)}</td>
                 <td>{fmt(m.watch_load_au)}</td>
                 <td>{num(m.session_rpe) != null ? `${fmt(m.session_rpe, 0)}/10` : '—'}</td>
+                <td>{stepsOf(m.steps)}</td>
                 <td>{count(m.jumps)}</td>
               </tr>
             )
@@ -453,13 +461,12 @@ function DrillBreakdown({ items, rec }) {
       <div className="d-flex flex-wrap gap-3 sa-card-sub mb-2">
         <span>Recorded {clock(rec.completed_at || rec.created_at)}</span>
         {rec.watch_name && <span><i className="bi bi-smartwatch me-1" />{rec.watch_name}</span>}
-        {num(rec.steps) > 0 && <span>{rec.steps} steps</span>}
         {num(rec.calories_burned) > 0 && <span>{rec.calories_burned} kcal</span>}
         {num(rec.max_speed_kmh) > 0 && <span>top speed {fmt(rec.max_speed_kmh)} km/h</span>}
       </div>
       <table className="table sa-table sa-nowrap mb-0">
         <thead>
-          <tr><th>#</th><th>Drill</th><th>Time</th><th>Watch load</th><th>Distance</th><th>Reps / jumps</th><th>HR avg / max</th><th>HR recovery</th><th /></tr>
+          <tr><th>#</th><th>Drill</th><th>Time</th><th>Watch load</th><th>Steps</th><th>Distance</th><th>Reps / jumps</th><th>HR avg / max</th><th>HR recovery</th><th /></tr>
         </thead>
         <tbody>
           {items.map((b, i) => (
@@ -471,6 +478,7 @@ function DrillBreakdown({ items, rec }) {
               </td>
               <td>{b.durationFormatted || mmss(b.totalSeconds)}</td>
               <td>{fmt(b.playerLoadAU)}</td>
+              <td>{stepsOf(b.steps)}</td>
               <td>{distance(b.meters)}</td>
               <td>
                 {num(b.reps) ? `${b.reps}${num(b.targetReps) ? ` of ${num(b.sets) ? `${b.sets}×` : ''}${b.targetReps}` : ''} reps` : num(b.jumps) ? `${b.jumps} jumps` : '—'}
