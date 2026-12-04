@@ -5,10 +5,8 @@ import { supabase } from '../supabaseClient'
  * Profile pictures on the web portal: the same `avatars` bucket and tbl_profile_photos rows
  * the phone app uses (Mobile/supabase_profile_photos.sql).
  *
- * - The coach changes their own picture (like the phone's Profile tab).
- * - The coach changes an athlete's picture (Mobile/supabase_coach_athlete_photo.sql). An
- *   athlete's picture is what face checks compare with, so it is locked afterwards, the same
- *   as when the coach approves a picture the athlete sent.
+ * The coach changes their own picture here (like the phone's Profile tab). Athletes' pictures
+ * are only shown: they are what face checks compare with.
  */
 
 const BUCKET = 'avatars'
@@ -101,11 +99,6 @@ async function myAuthId() {
 
 function readable(error, fallback) {
   const m = error?.message || ''
-  if (error?.code === 'PGRST202' || error?.code === '42883' || /coach_set_athlete_photo/.test(m)) {
-    return new Error('Changing athletes’ pictures isn’t set up yet. Run Mobile/supabase_coach_athlete_photo.sql in Supabase, then try again.')
-  }
-  if (error?.hint === 'not_your_athlete') return new Error('That athlete isn’t on one of your teams, or hasn’t signed in to the app yet.')
-  if (error?.hint === 'not_a_coach') return new Error('Only a signed-in coach can do this. Sign out and in again.')
   if (/fetch|network/i.test(m)) return new Error('Couldn’t reach the server. Check your internet connection.')
   return new Error(m || fallback)
 }
@@ -132,30 +125,6 @@ export async function changeMyPhoto(file) {
   }
   if (existing?.storage_path && existing.storage_path !== path) {
     await supabase.storage.from(BUCKET).remove([existing.storage_path])
-  }
-  announce()
-}
-
-/**
- * Replaces an athlete's picture (one of the coach's teams). It becomes the picture face
- * checks compare with, so it should be a clear, front-facing photo of only that athlete.
- */
-export async function changeAthletePhoto(athleteId, file) {
-  const blob = await squareJpeg(file)
-  const uid = await myAuthId()
-  const path = `${uid}/athlete-${athleteId}-${Date.now()}.jpg`
-  await upload(path, blob)
-  const { data: oldPath, error } = await supabase.rpc('coach_set_athlete_photo', {
-    p_athlete_id: athleteId,
-    p_storage_path: path,
-  })
-  if (error) {
-    await supabase.storage.from(BUCKET).remove([path])
-    throw readable(error, 'Could not change the picture.')
-  }
-  // A picture the coach set before lives in the coach's folder: it is no longer used
-  if (typeof oldPath === 'string' && oldPath.startsWith(`${uid}/`) && oldPath !== path) {
-    await supabase.storage.from(BUCKET).remove([oldPath])
   }
   announce()
 }

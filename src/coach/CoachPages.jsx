@@ -9,7 +9,6 @@ import { LiveNow } from './LiveNow'
 import { isLiveNow } from './liveData'
 import { AddSession } from './AddSession'
 import { supabase } from '../supabaseClient'
-import { changeAthletePhoto } from './profilePhoto'
 
 const acwrColor = (v) => (v == null ? '' : acwrBarClass(v))
 const teamZoneClass = { 'High load': 'text-danger-sa', Elevated: 'text-warn', Undertraining: 'text-warn', Optimal: 'text-sa' }
@@ -383,13 +382,10 @@ function AthleteDetail({ a, d }) {
 
 /**
  * One athlete's details in a window centred on the screen, over a dark backdrop.
- * Closes with ✕, Esc or a click outside. The coach can change the athlete's picture here.
+ * Closes with ✕, Esc or a click outside.
  */
-function AthleteModal({ a, d, onClose, onChanged }) {
+function AthleteModal({ a, d, onClose }) {
   const closeRef = useRef(null)
-  const photoInput = useRef(null)
-  const [photoBusy, setPhotoBusy] = useState(false)
-  const [photoMsg, setPhotoMsg] = useState(null)
 
   useEffect(() => {
     const onKey = (e) => { if (e.key === 'Escape') onClose() }
@@ -406,22 +402,6 @@ function AthleteModal({ a, d, onClose, onChanged }) {
     }
   }, [onClose])
 
-  const pickPhoto = async (e) => {
-    const file = e.target.files?.[0]
-    e.target.value = ''
-    if (!file) return
-    setPhotoBusy(true); setPhotoMsg(null)
-    try {
-      await changeAthletePhoto(a.id, file)
-      setPhotoMsg({ ok: true, text: 'Picture changed. Face checks now use this one.' })
-      onChanged?.()
-    } catch (err) {
-      setPhotoMsg({ ok: false, text: err.message || 'Could not change the picture.' })
-    } finally {
-      setPhotoBusy(false)
-    }
-  }
-
   return (
     <>
       <div className="modal d-block sa-athlete-modal" role="dialog" aria-modal="true" aria-labelledby="athlete-modal-title" tabIndex={-1}
@@ -429,37 +409,18 @@ function AthleteModal({ a, d, onClose, onChanged }) {
         <div className="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-xl">
           <div className="modal-content">
             <div className="modal-header gap-3">
-              <button type="button" className="sa-photo-edit" onClick={() => photoInput.current?.click()} disabled={photoBusy}
-                aria-label={`Change ${a.name}'s profile picture`} title="Change profile picture">
-                <span className="sa-avatar sa-avatar-lg">
-                  {a.photo ? <img src={a.photo} alt="" className="sa-avatar-img" /> : a.ini}
-                </span>
-                <span className="sa-photo-edit-badge">
-                  {photoBusy ? <span className="spinner-border spinner-border-sm" /> : <i className="bi bi-camera-fill" />}
-                </span>
-              </button>
+              <span className="sa-avatar sa-avatar-lg flex-shrink-0">
+                {a.photo ? <img src={a.photo} alt="" className="sa-avatar-img" /> : a.ini}
+              </span>
               <div className="flex-grow-1" style={{ minWidth: 0 }}>
                 <h2 className="modal-title fs-5 fw-bold" id="athlete-modal-title">{a.name}</h2>
                 <div className="small text-muted">
                   {[a.username && `@${a.username}`, a.jersey_number != null && a.jersey_number !== '' && `#${a.jersey_number}`, a.team, a.position].filter(Boolean).join(' · ') || 'Athlete'}
                 </div>
               </div>
-              <button type="button" className="btn btn-sm btn-outline-secondary d-none d-sm-inline-flex align-items-center" onClick={() => photoInput.current?.click()} disabled={photoBusy}>
-                <i className="bi bi-image me-1" />{photoBusy ? 'Uploading…' : a.photo ? 'Change photo' : 'Add photo'}
-              </button>
               <button ref={closeRef} type="button" className="btn-close ms-1" aria-label="Close" onClick={onClose} />
-              <input ref={photoInput} type="file" accept="image/*" className="d-none" onChange={pickPhoto} />
             </div>
             <div className="modal-body">
-              {photoMsg ? (
-                <div className={`alert ${photoMsg.ok ? 'alert-success' : 'alert-danger'} py-2 small d-flex align-items-center gap-2`} role="status">
-                  <i className={`bi ${photoMsg.ok ? 'bi-check-circle-fill' : 'bi-exclamation-triangle-fill'}`} />{photoMsg.text}
-                </div>
-              ) : (
-                <div className="small text-muted mb-2">
-                  <i className="bi bi-info-circle me-1" />The profile picture is used for face checks: use a clear, front-facing photo of only this athlete.
-                </div>
-              )}
               <AthleteDetail a={a} d={d} />
             </div>
           </div>
@@ -538,7 +499,7 @@ export function Athletes({ d, teams, onChanged }) {
           </table>
         </div>
       </div>
-      {openAthlete && <AthleteModal a={openAthlete} d={d} onClose={closeAthlete} onChanged={onChanged} />}
+      {openAthlete && <AthleteModal a={openAthlete} d={d} onClose={closeAthlete} />}
     </>
   )
 }
