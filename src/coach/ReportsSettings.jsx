@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { PageHeader, StatRow, Badge } from './ui'
 import { dayKey, metricsForSession, readinessBadge } from './useCoachData'
 import { supabase } from '../supabaseClient'
+import { changeMyPhoto, useProfilePhoto } from './profilePhoto'
 import { emailHash, hashPassword, maskName, verifyPassword } from '../privacy'
 
 const num = (n, p = 1) => (n == null || Number.isNaN(n) ? '\u2014' : Number(n).toFixed(p))
@@ -317,6 +318,24 @@ export function Settings({ user, onLogout }) {
   const [pw, setPw] = useState({ current: '', newPw: '', confirm: '' })
   const [saving, setSaving] = useState(false)
   const [msg, setMsg] = useState(null)
+  // Profile picture: the same one as in the phone app
+  const photo = useProfilePhoto(user?.emailHash)
+  const [photoBusy, setPhotoBusy] = useState(false)
+  const photoInput = useRef(null)
+  const pickPhoto = async (e) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    setPhotoBusy(true); setMsg(null)
+    try {
+      await changeMyPhoto(file)
+      setMsg({ type: 'success', text: 'Profile picture updated.' })
+    } catch (err) {
+      setMsg({ type: 'error', text: err.message || 'Could not change the picture.' })
+    } finally {
+      setPhotoBusy(false)
+    }
+  }
 
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }))
   const setPwField = (k, v) => setPw((f) => ({ ...f, [k]: v }))
@@ -420,14 +439,26 @@ export function Settings({ user, onLogout }) {
           {/* ---- Profile Tab ---- */}
           {tab === 'profile' && (
             <form className="sa-card p-4" onSubmit={saveProfile}>
-              <div className="d-flex align-items-center gap-3 mb-4">
-                <div className="sa-avatar" style={{ width: 56, height: 56, fontSize: '1.2rem' }}>
-                  {((form.firstName?.[0] || '') + (form.lastName?.[0] || '')).toUpperCase() || 'CO'}
-                </div>
-                <div>
+              <div className="d-flex align-items-center gap-3 mb-4 flex-wrap">
+                <button type="button" className="sa-photo-edit" onClick={() => photoInput.current?.click()} disabled={photoBusy}
+                  aria-label="Change profile picture" title="Change profile picture">
+                  <span className="sa-avatar sa-avatar-lg">
+                    {photo
+                      ? <img src={photo} alt="" className="sa-avatar-img" />
+                      : ((form.firstName?.[0] || '') + (form.lastName?.[0] || '')).toUpperCase() || 'CO'}
+                  </span>
+                  <span className="sa-photo-edit-badge">
+                    {photoBusy ? <span className="spinner-border spinner-border-sm" /> : <i className="bi bi-camera-fill" />}
+                  </span>
+                </button>
+                <div className="flex-grow-1">
                   <h5 className="mb-0 fw-bold">{form.firstName} {form.lastName}</h5>
                   <span className="text-muted small">{form.email} &middot; <Badge color="teal">{user?.role}</Badge></span>
                 </div>
+                <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => photoInput.current?.click()} disabled={photoBusy}>
+                  <i className="bi bi-image me-1" />{photoBusy ? 'Uploading…' : photo ? 'Change photo' : 'Add photo'}
+                </button>
+                <input ref={photoInput} type="file" accept="image/*" className="d-none" onChange={pickPhoto} />
               </div>
 
               <h6 className="fw-bold mb-3"><i className="bi bi-pencil-square me-2 text-sa" />Personal information</h6>

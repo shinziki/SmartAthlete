@@ -5,6 +5,7 @@ import 'bootstrap-icons/font/bootstrap-icons.css'
 import 'bootstrap/dist/js/bootstrap.bundle.min.js'
 import './coach.css'
 import { useCoachData } from './useCoachData'
+import { useProfilePhoto } from './profilePhoto'
 import { Reports, Settings } from './ReportsSettings'
 import {
   Dashboard, Athletes, Sessions, LoadFatigue, Attendance,
@@ -112,35 +113,6 @@ function NavList({ page, onSelect, groups }) {
       </div>
     )
   })
-}
-
-/**
- * The signed-in staff member's profile photo (set in the mobile app; avatars bucket,
- * supabase_profile_photos.sql), or null. Needs a Supabase Auth session.
- */
-function useProfilePhoto(emailHash) {
-  const [url, setUrl] = useState(null)
-  useEffect(() => {
-    let cancelled = false
-    ;(async () => {
-      const { data: { session } } = await supabase.auth.getSession()
-      const uid = session?.user?.id
-      let row = null
-      if (uid) {
-        ;({ data: row } = await supabase.from('tbl_profile_photos').select('storage_path, updated_at').eq('user_id', uid).maybeSingle())
-      }
-      // No Auth session (e.g. email not confirmed): look it up by the login's email hash
-      if (!row && emailHash) {
-        const { data } = await supabase.rpc('profile_photo_for_email_hash', { p_email_hash: emailHash })
-        row = Array.isArray(data) ? data[0] : data
-      }
-      if (!row?.storage_path || cancelled) return
-      const { data: pub } = supabase.storage.from('avatars').getPublicUrl(row.storage_path)
-      setUrl(`${pub.publicUrl}?v=${encodeURIComponent(row.updated_at)}`)
-    })().catch(() => {})
-    return () => { cancelled = true }
-  }, [emailHash])
-  return url
 }
 
 export default function CoachApp({ user, onLogout }) {
