@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { supabase } from '../supabaseClient'
-import { emailHash, hashPassword, isMaskedEmail, isMissingPrivacyColumn, verifyPassword } from '../privacy'
+import { emailHash, hashPassword, verifyPassword } from '../privacy'
 
 function Login({ onToggle, onLogin }) {
   const [username, setUsername] = useState('')
@@ -18,52 +18,28 @@ function Login({ onToggle, onLogin }) {
       const input = username.trim()
       const isEmail = input.includes('@')
 
-      // 1. Look up the coach's profile in tbl_coaches
-      // '*' works before and after the privacy migration
-      const coachQuery = () => supabase.from('tbl_coaches').select('*')
-      let { data: profile, error: profileError } = isEmail
-        ? await coachQuery().eq('email_hash', await emailHash(input)).maybeSingle()
-        : await coachQuery().ilike('username', input).maybeSingle()
-
-      if (isEmail && isMissingPrivacyColumn(profileError)) {
-        // Database not migrated yet: rows still hold the plain email
-        ;({ data: profile, error: profileError } = await coachQuery().ilike('email', input).maybeSingle())
+      // 1. Is there a coach account? Asked through a server function: the account tables
+      //    don't answer signed-out users (supabase_teams_lockdown.sql)
+      const { data: exists, error: existsError } = await supabase.rpc('sa_account_exists', {
+        p_role: 'coach',
+        p_login: input,
+      })
+      if (existsError) {
+        console.error('Account check error:', existsError.message)
+        setMessage({ type: 'error', text: "Couldn't reach the server. Check your connection and try again." })
+        return
       }
-
-      if (profileError) {
-        console.error('Profile lookup error:', profileError.message)
-      }
-
-      if (!profile) {
+      if (exists !== true) {
         setMessage({
           type: 'error',
           text: isEmail
-            ? 'No account found with that email address.'
+            ? 'No coach account found with that email address.'
             : 'Username not found. Please check your username or use your email address.',
         })
         return
       }
 
-      // 2. Validate against the password hash in tbl_coaches
-      const check = await verifyPassword(password, profile.password)
-      if (!check.ok) {
-        setMessage({
-          type: 'error',
-          text: 'Invalid username/email or password.',
-        })
-        return
-      }
-
-      if (check.needsUpgrade) {
-        // Older row still holding a plain-text password: store it hashed from now on
-        const passwordHash = await hashPassword(password)
-        await supabase
-          .from('tbl_coaches')
-          .update({ password: passwordHash, confirmPassword: passwordHash })
-          .eq('id', profile.id)
-      }
-
-      // The table only has a masked email; Supabase Auth needs the real one
+      // 2. The table only has a masked email; Supabase Auth needs the real one
       let emailToUse = isEmail ? input : null
       if (!emailToUse) {
         const { data: resolved } = await supabase.rpc('login_email_for_username', {
@@ -71,23 +47,64 @@ function Login({ onToggle, onLogin }) {
           p_role: 'coach',
         })
         emailToUse = typeof resolved === 'string' && resolved ? resolved : null
-        // Before the migration the row's email column is still the real email
-        if (!emailToUse && profile.email && !isMaskedEmail(profile.email)) emailToUse = profile.email
+      }
+      if (!emailToUse) {
+        setMessage({ type: 'error', text: 'Could not sign in with your username. Please use your email address.' })
+        return
       }
 
-      // 4. Attempt Supabase Auth sign-in to establish session
-      let meta = {}
-      if (emailToUse) {
-        const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
-          email: emailToUse,
-          password,
+      // 3. Sign in. If Auth refuses, sa_sync_auth_login checks the password against the
+      //    account table and repairs the Auth login (supabase_login_sync.sql), then retry.
+      let { data: authData, error: authError } = await supabase.auth.signInWithPassword({
+        email: emailToUse,
+        password,
+      })
+      if (authError) {
+        const { data: synced } = await supabase.rpc('sa_sync_auth_login', {
+          p_role: 'coach',
+          p_login: input,
+          p_password: password,
         })
-
-        if (authError) {
-          console.warn('Supabase Auth session notice:', authError.message)
+        if (synced === true) {
+          ;({ data: authData, error: authError } = await supabase.auth.signInWithPassword({
+            email: emailToUse,
+            password,
+          }))
         }
-        meta = authData?.user?.user_metadata ?? {}
       }
+      if (authError) {
+        setMessage({
+          type: 'error',
+          text: /invalid login credentials/i.test(authError.message)
+            ? 'Invalid username/email or password.'
+            : authError.message,
+        })
+        return
+      }
+
+      // 4. The coach's own row, readable now that they are signed in
+      const { data: profile, error: profileError } = await supabase
+        .from('tbl_coaches')
+        .select('*')
+        .eq('email_hash', await emailHash(emailToUse))
+        .maybeSingle()
+      if (!profile) {
+        if (profileError) console.error('Profile lookup error:', profileError.message)
+        await supabase.auth.signOut()
+        setMessage({ type: 'error', text: 'This login is not a coach account.' })
+        return
+      }
+
+      // Keep the table's password copy current (used to repair the Auth login later)
+      const check = await verifyPassword(password, profile.password)
+      if (!check.ok || check.needsUpgrade) {
+        const passwordHash = await hashPassword(password)
+        await supabase
+          .from('tbl_coaches')
+          .update({ password: passwordHash, confirmPassword: passwordHash })
+          .eq('id', profile.id)
+      }
+      const meta = authData?.user?.user_metadata ?? {}
 
       setMessage({ type: 'success', text: 'Successfully signed in!' })
       // Real names come from Auth; the table only holds masked ones

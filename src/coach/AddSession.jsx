@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { supabase } from '../supabaseClient'
+import { getActiveTeamId } from './coachTeams'
 import { maskName } from '../privacy'
 import { PageHeader } from './ui'
 import { clockMinutes } from './useCoachData'
@@ -742,6 +743,10 @@ export function AddSession({ user, session = null, onCancel, onCreated, onSaved 
         onSaved?.(session.id, row.title)
         return
       }
+      // A session belongs to one team: the one the portal is showing
+      const teamId = getActiveTeamId()
+      if (teamId == null) throw new Error('Choose or create a team first (Teams & codes), then add the session.')
+      row.team_id = teamId
       row.coach_id = coachId
       row.coach_name = maskFullName(`${user?.firstName || ''} ${user?.lastName || ''}`) || null
       const { data, error: err } = await supabase.from('tbl_sessions').insert(row).select('id').single()

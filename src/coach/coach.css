@@ -438,8 +438,26 @@ body:has(.coach-app[data-theme="dark"]) { background: #0d131a; }
 .sa-lv-tile { border: 1px solid var(--sa-border); border-radius: 10px; padding: 8px 10px; height: 100%; background: var(--sa-surface-2); min-width: 0; }
 .sa-lv-tile-value { font-size: 1.3rem; font-weight: 700; letter-spacing: -0.5px; line-height: 1.25; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sa-lv-totals { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; font-size: 0.78rem; padding-top: 8px; border-top: 1px solid var(--sa-row-border); font-variant-numeric: tabular-nums; }
+/* "Up next": the drill after this one */
+.sa-lv-next { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 0.82rem; padding: 6px 10px; border-radius: 8px; background: var(--sa-surface-2); border: 1px solid var(--sa-border); }
+.sa-lv-next-label { font-size: 0.68rem; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; color: var(--sa-muted); white-space: nowrap; }
+/* Live icons: the heart beats at the athlete's rate (--sa-beat), the others breathe */
+.sa-lv-icon { display: inline-block; transform-origin: center; }
+.sa-lv-heartbeat { color: var(--sa-danger); animation: sa-lv-beat var(--sa-beat, 900ms) ease-out infinite; }
+.sa-lv-breathe { animation: sa-lv-breathe 1.8s ease-in-out infinite; }
+@keyframes sa-lv-beat {
+  0%, 48%, 100% { transform: scale(1); }
+  12% { transform: scale(1.25); }
+  24% { transform: scale(1); }
+  36% { transform: scale(1.12); }
+}
+@keyframes sa-lv-breathe {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.12); }
+}
 @media (prefers-reduced-motion: reduce) {
   .sa-lv-card, .sa-lv-progress .progress-bar { transition: none; }
+  .sa-lv-heartbeat, .sa-lv-breathe { animation: none; }
 }
 
 /* Workouts a drill can't take right now (it already has one, or another drill has this one) */

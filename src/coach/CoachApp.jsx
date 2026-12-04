@@ -11,8 +11,22 @@ import {
 } from './CoachPages'
 import { Analytics } from './Analytics'
 import { NotificationBell } from './Notifications'
+import { Teams } from './Teams'
+import { clearActiveTeam, useCoachTeams } from './coachTeams'
+import { WatchRecordings } from './WatchRecordings'
 
 const THEME_KEY = 'smartathlete.theme'
+
+/** Whether the signed-in user may see test recordings (tbl_debug_admins). */
+function useIsDebugAdmin() {
+  const [ok, setOk] = useState(false)
+  useEffect(() => {
+    let cancelled = false
+    supabase.rpc('sa_is_debug_admin').then(({ data }) => { if (!cancelled) setOk(data === true) }, () => {})
+    return () => { cancelled = true }
+  }, [])
+  return ok
+}
 
 /**
  * Light / dark mode: the coach's choice (kept in this browser), or the computer's setting
@@ -64,13 +78,22 @@ const nav = [
     { id: 'attendance', label: 'Attendance', icon: 'bi-geo-alt-fill' },
   ] },
   { group: 'Program', items: [
+    { id: 'teams', label: 'Teams & codes', icon: 'bi-people' },
     { id: 'reports', label: 'Reports', icon: 'bi-file-earmark-text-fill' },
     { id: 'settings', label: 'Settings', icon: 'bi-gear-fill' },
   ] },
 ]
 
-function NavList({ page, onSelect }) {
-  return nav.map((g) => {
+// Developers only (tbl_debug_admins, supabase_watch_diagnostics.sql)
+const devNav = { group: 'Developer', items: [
+  { id: 'watch-recordings', label: 'Watch recordings', icon: 'bi-smartwatch' },
+] }
+
+/** Pages that don't need the team's data */
+const standalone = new Set(['teams', 'watch-recordings'])
+
+function NavList({ page, onSelect, groups }) {
+  return groups.map((g) => {
     const items = g.items
     return (
       <div key={g.group}>
@@ -128,8 +151,14 @@ export default function CoachApp({ user, onLogout }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const rootRef = useRef(null)
   const [mode, toggleMode] = useColorMode(rootRef)
-  const { data, loading, error, reload } = useCoachData()
+  // One team at a time: the coach's teams, and the one being shown
+  const teamsState = useCoachTeams()
+  const { teams, activeTeam, activeTeamId } = teamsState
+  const { data, loading, error, reload } = useCoachData(undefined, activeTeamId)
+  const logout = () => { clearActiveTeam(); onLogout() }
   const photoUrl = useProfilePhoto(user?.emailHash)
+  const isDev = useIsDebugAdmin()
+  const navGroups = isDev ? [...nav, devNav] : nav
   const today = new Date().toLocaleDateString('en-US', { month: 'short', year: 'numeric' })
 
   const initials = (
@@ -147,25 +176,28 @@ export default function CoachApp({ user, onLogout }) {
     try { localStorage.setItem('smartathlete.page', id) } catch { /* ignore */ }
   }
   // A page that no longer exists (e.g. remembered from an older version) falls back to the dashboard
-  const current = nav.some((g) => g.items.some((i) => i.id === page)) ? page : 'dashboard'
+  const known = navGroups.some((g) => g.items.some((i) => i.id === page)) ? page : 'dashboard'
+  // A coach without a team starts on Teams & codes (athletes need a code to join)
+  const current = teams && teams.length === 0 && known !== 'settings' && known !== 'watch-recordings' ? 'teams' : known
   const shown = data
 
   // Tab title: the open page (it was left at "Sign In", which browsers also print on reports)
-  const currentLabel = nav.flatMap((g) => g.items).find((i) => i.id === current)?.label
+  const currentLabel = navGroups.flatMap((g) => g.items).find((i) => i.id === current)?.label
   useEffect(() => {
     document.title = `SmartLit | ${currentLabel || 'Coach portal'}`
   }, [currentLabel])
 
   const views = shown && {
     dashboard: <Dashboard d={shown} go={select} />,
-    athletes: <Athletes d={shown} onChanged={reload} />,
+    athletes: <Athletes d={shown} teams={teams} onChanged={() => { reload(); teamsState.reload() }} />,
     sessions: <Sessions d={shown} user={user} onChanged={reload} />,
     load: <LoadFatigue d={shown} />,
     analytics: <Analytics d={shown} />,
     attendance: <Attendance d={shown} />,
     reports: <Reports d={shown} user={user} />,
-    settings: <Settings user={user} onLogout={onLogout} />,
+    settings: <Settings user={user} onLogout={logout} />,
   }
+  const openTeam = (teamId) => { teamsState.setActiveTeamId(teamId); select('athletes') }
 
   return (
     <div className="coach-app" ref={rootRef} data-theme={mode} data-bs-theme={mode}>
@@ -179,7 +211,19 @@ export default function CoachApp({ user, onLogout }) {
           <span className="sa-brand-sub d-none d-sm-inline">EVSU ORMOC</span>
         </div>
         <div className="d-flex align-items-center gap-2">
-          <span className="sa-chip d-none d-md-inline">{user?.firstName} {user?.lastName} · <b>Coach</b> · <b>{data ? data.roster.length : '…'} athletes</b></span>
+          {teams && teams.length > 0 && (
+            <select
+              className="form-select form-select-sm sa-select"
+              style={{ width: 'auto', maxWidth: 200 }}
+              aria-label="Team shown"
+              title="Team shown"
+              value={activeTeamId ?? ''}
+              onChange={(e) => teamsState.setActiveTeamId(Number(e.target.value))}
+            >
+              {teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+            </select>
+          )}
+          <span className="sa-chip d-none d-md-inline">{user?.firstName} {user?.lastName} · <b>Coach</b> · <b>{data ? data.roster.length : '…'} athletes</b>{activeTeam ? <> on <b>{activeTeam.name}</b></> : null}</span>
           <span className="sa-chip d-none d-md-inline">{today}</span>
           <button className="btn btn-sm border-0" onClick={reload} disabled={loading} id="refresh-btn" title="Refresh data">
             <i className={`bi bi-arrow-clockwise ${loading ? 'spinner-border spinner-border-sm' : ''}`} />
@@ -202,7 +246,8 @@ export default function CoachApp({ user, onLogout }) {
               <li className="px-3 py-1 small text-muted">{user?.email}</li>
               <li><hr className="dropdown-divider" /></li>
               <li><button className="dropdown-item" onClick={() => select('settings')}><i className="bi bi-gear me-2" />Settings</button></li>
-              <li><button className="dropdown-item" onClick={onLogout}><i className="bi bi-box-arrow-right me-2" />Sign out</button></li>
+              <li><button className="dropdown-item" onClick={() => select('teams')}><i className="bi bi-people me-2" />Teams &amp; codes</button></li>
+              <li><button className="dropdown-item" onClick={logout}><i className="bi bi-box-arrow-right me-2" />Sign out</button></li>
             </ul>
           </div>
         </div>
@@ -210,14 +255,14 @@ export default function CoachApp({ user, onLogout }) {
 
       <div className="d-flex">
         <aside className="sa-sidebar">
-          <NavList page={current} onSelect={select} />
+          <NavList page={current} onSelect={select} groups={navGroups} />
         </aside>
 
         {menuOpen && (
           <>
             <div className="offcanvas-backdrop fade show" onClick={() => setMenuOpen(false)} />
             <aside className="offcanvas offcanvas-start show sa-offcanvas p-2" style={{ visibility: 'visible' }}>
-              <NavList page={current} onSelect={select} />
+              <NavList page={current} onSelect={select} groups={navGroups} />
             </aside>
           </>
         )}
@@ -229,10 +274,12 @@ export default function CoachApp({ user, onLogout }) {
               <button className="btn btn-sm btn-outline-danger" onClick={reload}>Retry</button>
             </div>
           )}
-          {!data && loading && (
+          {current === 'teams' && <Fragment key={navKey}><Teams t={teamsState} onOpen={openTeam} /></Fragment>}
+          {current === 'watch-recordings' && <Fragment key={navKey}><WatchRecordings /></Fragment>}
+          {!standalone.has(current) && !data && loading && (
             <div className="text-center py-5 text-muted"><div className="spinner-border text-success mb-2" /><div>Loading team data…</div></div>
           )}
-          {shown && <Fragment key={navKey}>{views[current]}</Fragment>}
+          {!standalone.has(current) && shown && <Fragment key={navKey}>{views[current]}</Fragment>}
         </main>
       </div>
     </div>

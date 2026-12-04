@@ -165,17 +165,6 @@ function isMissingColumn(error) {
   return !!error && (error.code === '42703' || error.code === 'PGRST204' || /column/.test(error.message ?? ''))
 }
 
-/** Assigns an athlete's team (coach only). Throws a readable error. */
-export async function saveTeam(athleteId, team) {
-  const value = (team ?? '').trim() || null
-  const { data, error } = await supabase.from('tbl_athletes').update({ team: value }).eq('id', athleteId).select('id')
-  if (error) {
-    if (isMissingColumn(error)) throw new Error('Teams need the database update (supabase_athlete_profile.sql) first.')
-    throw new Error(error.message || 'Could not save the team.')
-  }
-  if (!data || data.length === 0) throw new Error('You do not have permission to change this athlete.')
-}
-
 function isMissingJerseyColumn(error) {
   return !!error && (error.code === '42703' || error.code === 'PGRST204' || /jersey_number/.test(error.message ?? ''))
 }
@@ -197,18 +186,26 @@ export async function saveJerseyNumber(athleteId, jerseyNumber) {
   if (!data || data.length === 0) throw new Error('You do not have permission to change this athlete.')
 }
 
-export function useCoachData(cfg = DEFAULT_SETTINGS) {
+/**
+ * The portal's data for ONE team (`teamId`, the team the coach is looking at). Sessions
+ * from before teams existed have no team and show for every team of their coach.
+ */
+export function useCoachData(cfg = DEFAULT_SETTINGS, teamId = null) {
   const [state, setState] = useState({ loading: true, error: null, raw: null })
 
   // `silent`: background refresh (no spinner; a failed one keeps the data on screen)
   const load = useCallback(async (opts) => {
     const silent = opts?.silent === true
     if (!silent) setState((s) => ({ ...s, loading: true, error: null }))
+    if (teamId == null) {
+      // No team yet (or none chosen): nothing to show
+      return setState({ loading: false, error: null, raw: { athletes: [], sessions: [], metrics: [], injuries: [], progress: [] } })
+    }
     const athleteCols = 'id, firstName, middleName, lastName, username, birthdate, gender, email, role'
-    const profileCols = 'team, position, height_cm, weight_kg, injury_consent'
+    const profileCols = 'team_id, team, position, height_cm, weight_kg, injury_consent'
     const [a0, s, m, inj, pr, rn, ph] = await Promise.all([
-      supabase.from('tbl_athletes').select(`${athleteCols}, jersey_number, ${profileCols}`).order('lastName'),
-      supabase.from('tbl_sessions').select('*').order('date', { ascending: false }),
+      supabase.from('tbl_athletes').select(`${athleteCols}, jersey_number, ${profileCols}`).eq('team_id', teamId).order('lastName'),
+      supabase.from('tbl_sessions').select('*').or(`team_id.eq.${teamId},team_id.is.null`).order('date', { ascending: false }),
       supabase.from('tbl_session_metrics').select('*').order('completed_at', { ascending: false }),
       // Only rows the athlete chose to share come back (row-level security)
       supabase.from('tbl_athlete_injuries').select('*').order('injured_on', { ascending: false }),
@@ -222,8 +219,8 @@ export function useCoachData(cfg = DEFAULT_SETTINGS) {
     ])
     // Older databases: fall back step by step (supabase_athlete_profile.sql, supabase_jersey_numbers.sql)
     let a = a0
-    if (isMissingColumn(a.error)) a = await supabase.from('tbl_athletes').select(`${athleteCols}, jersey_number`).order('lastName')
-    if (isMissingColumn(a.error)) a = await supabase.from('tbl_athletes').select(athleteCols).order('lastName')
+    if (isMissingColumn(a.error)) a = await supabase.from('tbl_athletes').select(`${athleteCols}, jersey_number`).eq('team_id', teamId).order('lastName')
+    if (isMissingColumn(a.error)) a = await supabase.from('tbl_athletes').select(athleteCols).eq('team_id', teamId).order('lastName')
     const error = a.error || s.error || m.error
     if (error) {
       if (silent) return
@@ -247,15 +244,18 @@ export function useCoachData(cfg = DEFAULT_SETTINGS) {
         lastName: r.last_name || row.lastName,
       }
     }).sort((x, y) => (x.lastName || '').localeCompare(y.lastName || '') || (x.firstName || '').localeCompare(y.firstName || ''))
+    // Only this team's athletes' records (the coach may run several teams)
+    const onTeam = new Set(athletes.map((x) => Number(x.id)))
+    const mine = (rows) => (rows || []).filter((r) => onTeam.has(Number(r.athlete_id)))
     setState({
       loading: false,
       error: null,
       raw: {
-        athletes, sessions: s.data || [], metrics: m.data || [],
-        injuries: inj.error ? [] : inj.data || [], progress: pr.error ? [] : pr.data || [],
+        athletes, sessions: s.data || [], metrics: mine(m.data),
+        injuries: inj.error ? [] : mine(inj.data), progress: pr.error ? [] : mine(pr.data),
       },
     })
-  }, [])
+  }, [teamId])
 
   useEffect(() => { load() }, [load]) // eslint-disable-line
 

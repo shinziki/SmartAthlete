@@ -42,6 +42,18 @@ function App() {
     return () => window.removeEventListener('storage', onStorage)
   }, [])
 
+  // Logins saved by older versions may have no Supabase session; every coach page needs
+  // one now (team rules), so those are asked to sign in again
+  useEffect(() => {
+    if (!user) return
+    let cancelled = false
+    supabase.auth.getSession().then(({ data }) => {
+      if (!cancelled && !data?.session) handleLogout()
+    }).catch(() => { /* offline: keep the saved login */ })
+    return () => { cancelled = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user])
+
   // Tab title while signed out (the portal sets its own per page)
   useEffect(() => {
     if (!user) document.title = page === 'login' ? 'SmartLit | Sign In' : 'SmartLit | Create account'

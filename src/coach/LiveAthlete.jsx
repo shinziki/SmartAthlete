@@ -105,6 +105,8 @@ export function liveViewDataOf(p, drills, now) {
     heartRate: p.status === 'in_progress' ? Number(p.live_heart_rate) || 0 : 0,
     onWrist: p.live_on_wrist !== false,
     paused: !!p.live_paused,
+    // Training right now, watch on the wrist: the heart and icons animate (like the phone)
+    live: running && p.live_on_wrist !== false,
     playerLoadAU: Math.round((Number(p.player_load_au) || 0) * 10) / 10,
     jumpsRejected: Number(p.jumps_rejected) || 0,
   }
@@ -113,10 +115,13 @@ export function liveViewDataOf(p, drills, now) {
 /* ------------------------------ The view ------------------------------ */
 
 /** A small stat tile, like the portal's stat cards. */
-function Tile({ icon, label, value, note, noteClass = '' }) {
+function Tile({ icon, label, value, note, noteClass = '', iconClass = '', beatMs }) {
   return (
     <div className="sa-lv-tile">
-      <div className="sa-stat-label"><i className={`bi ${icon} me-1`} />{label}</div>
+      <div className="sa-stat-label">
+        <i className={`bi ${icon} me-1 sa-lv-icon ${iconClass}`} style={beatMs ? { '--sa-beat': `${beatMs}ms` } : undefined} aria-hidden="true" />
+        {label}
+      </div>
       <div className="sa-lv-tile-value">{value}</div>
       <div className={`sa-stat-note text-truncate ${noteClass}`} title={typeof note === 'string' ? note : undefined}>{note || ' '}</div>
     </div>
@@ -193,6 +198,12 @@ export function LiveSessionView({ data }) {
       : `Set ${data.setsDone + 1} of ${plan.sets} · ${plan.reps} reps (athlete taps “Set done”)`
   })()
 
+  // Animated while live (as on the athlete's phone): the heart beats at the measured rate,
+  // the other icons breathe
+  const anim = data.live ? 'sa-lv-breathe' : ''
+  const beatMs = data.live ? Math.round(60000 / Math.min(200, Math.max(40, hrKnown ? data.heartRate : 67))) : undefined
+  const nextDrill = data.drills[data.drillIndex + 1] ?? null
+
   const hrNote = data.hrSensorOff ? 'heart rate off on the watch' : !data.onWrist ? 'watch off wrist' : data.heartRate <= 0 ? 'acquiring…' : `avg ${drill.avgHeartRate || '—'} · peak ${drill.peakHeartRate || '—'}`
 
   return (
@@ -216,20 +227,37 @@ export function LiveSessionView({ data }) {
             </div>
           )}
           {setText && <div className="sa-card-sub mt-1">{setText}</div>}
+          {/* What comes after this drill (mobile LiveSessionView "Up next") */}
+          <div className="sa-lv-next mt-2">
+            <span className="sa-lv-next-label">{nextDrill ? 'Up next' : 'Last drill'}</span>
+            {nextDrill ? (
+              <>
+                <span className="fw-semibold text-truncate">{nextDrill.name || normalizeCategory(nextDrill.category)}</span>
+                <span className="sa-card-sub ms-auto text-nowrap">
+                  {normalizeCategory(nextDrill.category)}
+                  {Number(nextDrill.durationMinutes) > 0 ? ` · ${nextDrill.durationMinutes} min` : ''}
+                </span>
+              </>
+            ) : (
+              <span className="sa-card-sub text-truncate">The session ends after this one</span>
+            )}
+          </div>
         </div>
       </div>
 
       {/* The drill's reading, its load, heart rate */}
       <div className="row g-2 mt-1">
         <div className="col-4">
-          <Tile icon={METRICS[main].icon} label={METRICS[main].label} value={reading.value} note={reading.note} />
+          <Tile icon={METRICS[main].icon} label={METRICS[main].label} value={reading.value} note={reading.note} iconClass={anim} />
         </div>
         <div className="col-4">
-          <Tile icon={METRICS.playerLoad.icon} label="Drill load" value={`${drill.playerLoadAU}`} note={`AU · session ${data.playerLoadAU} AU`} />
+          <Tile icon={METRICS.playerLoad.icon} label="Drill load" value={`${drill.playerLoadAU}`} note={`AU · session ${data.playerLoadAU} AU`} iconClass={anim} />
         </div>
         <div className="col-4">
           <Tile
             icon="bi-heart-pulse"
+            iconClass={data.live ? 'sa-lv-heartbeat' : ''}
+            beatMs={beatMs}
             label="Heart rate"
             value={hrKnown && !data.hrSensorOff ? data.heartRate : '—'}
             note={hrNote}

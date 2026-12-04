@@ -61,6 +61,19 @@ function Register({ onToggle }) {
         return
       }
 
+      // Saving the profile needs a signed-in session (the tables only accept their own
+      // account's row). Accounts are confirmed automatically (supabase_login_sync.sql).
+      if (!data?.session) {
+        const { error: sessionError } = await supabase.auth.signInWithPassword({
+          email: formData.email,
+          password: formData.password,
+        })
+        if (sessionError) {
+          setStatus({ loading: false, error: `Your account was created but could not be opened: ${sessionError.message}`, success: false })
+          return
+        }
+      }
+
       // Insert profile data into the profiles table. Names and email are stored masked
       // (the real values live in Supabase Auth) and the password only as a hash.
       const passwordHash = await hashPassword(formData.password)
@@ -86,7 +99,9 @@ function Register({ onToggle }) {
         return
       }
 
-      setStatus({ loading: false, error: null, success: true, message: 'Account created successfully!' })
+      // They sign in from the sign-in page like everyone else
+      await supabase.auth.signOut().catch(() => {})
+      setStatus({ loading: false, error: null, success: true, message: 'Account created successfully! Sign in to create your first team.' })
       setFormData({ firstName: '', lastName: '', email: '', password: '', confirmPassword: '', role: '' })
     } catch (err) {
       console.error('Registration error:', err)

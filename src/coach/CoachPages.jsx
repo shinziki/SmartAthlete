@@ -1,7 +1,8 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { PageHeader, StatRow, Badge, Avatar } from './ui'
 import { FATIGUE_LEVELS } from './fatigue'
-import { readinessBadge, readinessOf, acwrBarClass, metricsForSession, saveJerseyNumber, saveTeam, sessionEnded, JERSEY_NUMBER_PATTERN } from './useCoachData'
+import { readinessBadge, readinessOf, acwrBarClass, metricsForSession, saveJerseyNumber, sessionEnded, JERSEY_NUMBER_PATTERN } from './useCoachData'
+import { moveAthleteToTeam, removeAthleteFromTeam } from './coachTeams'
 import { cleanTime, niceDate, statusBadge, typeBadge, typeLabel } from './format'
 import { SessionDetail } from './SessionDetail'
 import { LiveNow } from './LiveNow'
@@ -198,33 +199,41 @@ function JerseyCell({ athlete, roster, onSaved }) {
   )
 }
 
-/** Team cell: click to assign or change the athlete's team. */
-function TeamCell({ athlete, onSaved }) {
-  const [editing, setEditing] = useState(false)
-  const [value, setValue] = useState('')
+/**
+ * Team cell: the athlete's team. A coach with several teams can move the athlete to another
+ * of them; "Remove" takes the athlete off the team (they can join again with a team code).
+ */
+function TeamCell({ athlete, teams, onSaved }) {
   const [error, setError] = useState(null)
   const [saving, setSaving] = useState(false)
-  const current = athlete.team ?? null
-  const save = async () => {
-    if ((value.trim() || null) === current) { setEditing(false); return }
+  const run = async (fn) => {
     setSaving(true); setError(null)
-    try { await saveTeam(athlete.id, value); setEditing(false); onSaved?.() } catch (err) { setError(err.message) } finally { setSaving(false) }
+    try { await fn(); onSaved?.() } catch (err) { setError(err.message) } finally { setSaving(false) }
   }
-  if (!editing) {
-    return (
-      <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => { setValue(current ?? ''); setError(null); setEditing(true) }}>
-        {current || 'Assign'}
-      </button>
-    )
+  const move = (teamId) => {
+    if (!teamId || teamId === athlete.team_id) return
+    const to = (teams || []).find((t) => t.id === teamId)?.name || 'the other team'
+    if (!window.confirm(`Move ${athlete.name || 'this athlete'} to ${to}? They will show under ${to} from now on.`)) return
+    run(() => moveAthleteToTeam(athlete.id, teamId))
+  }
+  const remove = () => {
+    if (!window.confirm(`Remove ${athlete.name || 'this athlete'} from the team? You will no longer see their training. They can join a team again with a team code.`)) return
+    run(() => removeAthleteFromTeam(athlete.id))
   }
   return (
-    <div style={{ minWidth: 150 }}>
-      <input className={`form-control form-control-sm ${error ? 'is-invalid' : ''}`} value={value} autoFocus disabled={saving}
-        placeholder="e.g. Men's Varsity" maxLength={40}
-        onChange={(e) => setValue(e.target.value)}
-        onKeyDown={(e) => { if (e.key === 'Enter') save(); if (e.key === 'Escape') setEditing(false) }}
-        onBlur={() => { if (!saving) save() }} />
-      {error && <div className="small text-danger mt-1">{error}</div>}
+    <div className="d-flex align-items-center gap-1" style={{ minWidth: 150 }}>
+      {teams && teams.length > 1 ? (
+        <select className="form-select form-select-sm" aria-label="Team" value={athlete.team_id ?? ''} disabled={saving}
+          onChange={(e) => move(Number(e.target.value))}>
+          {teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+        </select>
+      ) : (
+        <span>{athlete.team || '—'}</span>
+      )}
+      <button type="button" className="btn btn-sm btn-link text-danger px-1" onClick={remove} disabled={saving} title="Remove from team" aria-label="Remove from team">
+        <i className="bi bi-person-dash" />
+      </button>
+      {error && <div className="small text-danger">{error}</div>}
     </div>
   )
 }
@@ -371,7 +380,7 @@ function AthleteDetail({ a, d }) {
   )
 }
 
-export function Athletes({ d, onChanged }) {
+export function Athletes({ d, teams, onChanged }) {
   const [gender, setGender] = useState('All')
   const [query, setQuery] = useState('')
   const q = query.trim().toLowerCase().replace(/^#/, '')
@@ -412,7 +421,7 @@ export function Athletes({ d, onChanged }) {
                       <div><span className="fw-semibold">{a.name}</span><div className="small text-muted">{a.username}</div></div>
                     </button>
                   </td>
-                  <td><TeamCell athlete={a} onSaved={onChanged} /></td>
+                  <td><TeamCell athlete={a} teams={teams} onSaved={onChanged} /></td>
                   <td>{a.position || '—'}</td>
                   <td className="text-nowrap">{a.height_cm ? `${a.height_cm} cm` : '—'} / {a.weight_kg ? `${a.weight_kg} kg` : '—'}</td>
                   <td>{a.gender || '—'}</td>
