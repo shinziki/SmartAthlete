@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { emailHash, hashPassword, verifyPassword } from '../privacy'
+import PasswordInput from './PasswordInput'
 
 function Login({ onToggle, onLogin, onForgot }) {
   const [username, setUsername] = useState('')
@@ -183,10 +184,9 @@ function Login({ onToggle, onLogin, onForgot }) {
                 <label className="form-label" htmlFor="password-input">
                   Password
                 </label>
-                <input
+                <PasswordInput
                   id="password-input"
                   className="form-input"
-                  type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"

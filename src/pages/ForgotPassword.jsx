@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { emailHash, hashPassword, maskEmail } from '../privacy'
+import PasswordInput from './PasswordInput'
 
 // Same rules as the mobile app (Mobile/lib/passwordValidation.ts)
 const PASSWORD_RULES = [
@@ -315,10 +316,9 @@ function ForgotPassword({ onBack }) {
               <form onSubmit={handleSavePassword}>
                 <div className="form-group">
                   <label className="form-label" htmlFor="reset-password">New password</label>
-                  <input
+                  <PasswordInput
                     id="reset-password"
                     className="form-input"
-                    type="password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     autoComplete="new-password"
@@ -333,10 +333,9 @@ function ForgotPassword({ onBack }) {
                 </div>
                 <div className="form-group">
                   <label className="form-label" htmlFor="reset-password-confirm">Confirm new password</label>
-                  <input
+                  <PasswordInput
                     id="reset-password-confirm"
                     className="form-input"
-                    type="password"
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     autoComplete="new-password"

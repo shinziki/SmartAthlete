@@ -533,3 +533,45 @@ body {
 .password-rules li.ok::before {
   content: '✓ ';
 }
+
+/* ===== Password field with show/hide eye ===== */
+.password-field {
+  position: relative;
+}
+
+.password-field .form-input {
+  padding-right: 48px;
+}
+
+.password-toggle {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  transform: translateY(-50%);
+  width: 36px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: none;
+  border-radius: 8px;
+  color: var(--gray-500);
+  cursor: pointer;
+  transition: color 0.2s ease, background 0.2s ease;
+}
+
+.password-toggle:hover {
+  color: var(--teal-700);
+  background: rgba(30, 138, 140, 0.08);
+}
+
+.password-toggle:focus-visible {
+  outline: 2px solid var(--teal-600);
+  outline-offset: 1px;
+}
+
+/* Edge's own reveal button would sit next to ours */
+.password-field input::-ms-reveal {
+  display: none;
+}

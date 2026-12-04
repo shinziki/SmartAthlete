@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { emailHash, hashPassword, isMissingPrivacyColumn, maskEmail, maskName } from '../privacy'
+import PasswordInput from './PasswordInput'
 
 function Register({ onToggle }) {
   // The web portal is for coaches; athletes register in the mobile app
@@ -264,11 +265,10 @@ function Register({ onToggle }) {
                 <label className="form-label" htmlFor="password-input">
                   Password
                 </label>
-                <input
+                <PasswordInput
                   id="password-input"
                   name="password"
                   className="form-input"
-                  type="password"
                   value={formData.password}
                   onChange={handleChange}
                   placeholder="••••••••"
@@ -280,11 +280,10 @@ function Register({ onToggle }) {
                 <label className="form-label" htmlFor="confirm-password-input">
                   Confirm password
                 </label>
-                <input
+                <PasswordInput
                   id="confirm-password-input"
                   name="confirmPassword"
                   className="form-input"
-                  type="password"
                   value={formData.confirmPassword}
                   onChange={handleChange}
                   placeholder="••••••••"

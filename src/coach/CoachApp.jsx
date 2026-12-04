@@ -15,6 +15,7 @@ import { NotificationBell } from './Notifications'
 import { Teams } from './Teams'
 import { clearActiveTeam, useCoachTeams } from './coachTeams'
 import { WatchRecordings } from './WatchRecordings'
+import { Backup } from './Backup'
 
 const THEME_KEY = 'smartathlete.theme'
 
@@ -81,6 +82,7 @@ const nav = [
   { group: 'Program', items: [
     { id: 'teams', label: 'Teams & codes', icon: 'bi-people' },
     { id: 'reports', label: 'Reports', icon: 'bi-file-earmark-text-fill' },
+    { id: 'backup', label: 'Backup & restore', icon: 'bi-cloud-arrow-up-fill' },
     { id: 'settings', label: 'Settings', icon: 'bi-gear-fill' },
   ] },
 ]
@@ -91,7 +93,7 @@ const devNav = { group: 'Developer', items: [
 ] }
 
 /** Pages that don't need the team's data */
-const standalone = new Set(['teams', 'watch-recordings'])
+const standalone = new Set(['teams', 'watch-recordings', 'backup'])
 
 function NavList({ page, onSelect, groups }) {
   return groups.map((g) => {
@@ -150,7 +152,7 @@ export default function CoachApp({ user, onLogout }) {
   // A page that no longer exists (e.g. remembered from an older version) falls back to the dashboard
   const known = navGroups.some((g) => g.items.some((i) => i.id === page)) ? page : 'dashboard'
   // A coach without a team starts on Teams & codes (athletes need a code to join)
-  const current = teams && teams.length === 0 && known !== 'settings' && known !== 'watch-recordings' ? 'teams' : known
+  const current = teams && teams.length === 0 && known !== 'settings' && known !== 'watch-recordings' && known !== 'backup' ? 'teams' : known
   const shown = data
 
   // Tab title: the open page (it was left at "Sign In", which browsers also print on reports)
@@ -248,6 +250,7 @@ export default function CoachApp({ user, onLogout }) {
           )}
           {current === 'teams' && <Fragment key={navKey}><Teams t={teamsState} onOpen={openTeam} /></Fragment>}
           {current === 'watch-recordings' && <Fragment key={navKey}><WatchRecordings /></Fragment>}
+          {current === 'backup' && <Fragment key={navKey}><Backup onRestored={() => { reload(); teamsState.reload() }} /></Fragment>}
           {!standalone.has(current) && !data && loading && (
             <div className="text-center py-5 text-muted"><div className="spinner-border text-success mb-2" /><div>Loading team data…</div></div>
           )}
