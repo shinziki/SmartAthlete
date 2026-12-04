@@ -161,7 +161,7 @@ export function Reports({ d, user }) {
       const ids = new Set(recs.map((r) => r.athlete_id))
       const absent = d.roster.filter((a) => !ids.has(a.id)).map((a) => a.short)
       return {
-        date: s.date, session: s.title, type: s.session_type || '\u2014',
+        date: s.date, session: s.title,
         present: `${ids.size}/${d.roster.length}`,
         rate: d.roster.length ? `${Math.round((ids.size / d.roster.length) * 100)}%` : '\u2014',
         absent: s.status === 'Upcoming' ? 'Upcoming' : absent.join('; ') || 'None',
@@ -169,7 +169,7 @@ export function Reports({ d, user }) {
     })
     return {
       file: 'attendance-log',
-      cols: [['date', 'Date'], ['session', 'Session'], ['type', 'Type'], ['present', 'Present'], ['rate', 'Rate'], ['absent', 'Absent athletes']],
+      cols: [['date', 'Date'], ['session', 'Session'], ['present', 'Present'], ['rate', 'Rate'], ['absent', 'Absent athletes']],
       rows,
       stats: [
         { label: 'Sessions', value: rows.length, note: 'in period' },

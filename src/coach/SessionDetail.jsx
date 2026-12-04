@@ -4,7 +4,7 @@ import { supabase } from '../supabaseClient'
 import { Avatar, Badge, PageHeader, StatRow } from './ui'
 import { clockOf, liveSeconds, presenceOf, useLiveSessions, useNow } from './liveData'
 import { dayKey, metricsForSession } from './useCoachData'
-import { cleanTime, longDate, statusBadge, typeBadge, typeLabel } from './format'
+import { cleanTime, longDate, statusBadge } from './format'
 
 /* ------------------------------ Formatting ------------------------------ */
 const num = (v) => (v == null || v === '' || Number.isNaN(+v) ? null : +v)
@@ -203,7 +203,6 @@ export function SessionDetail({ d, session: s, onBack, onEdit, onDelete }) {
     <>
       <button className="sa-back" onClick={onBack}><i className="bi bi-arrow-left" />All sessions</button>
       <PageHeader crumb={`Sessions / ${s.title}`} title={s.title}>
-        <Badge color={typeBadge[s.session_type] || 'blue'}>{typeLabel(s.session_type)}</Badge>
         <Badge color={statusBadge[s.status]} dot>{s.status}</Badge>
         {onEdit && (
           <button type="button" className="btn btn-sm btn-outline-secondary fw-semibold" onClick={onEdit}>
@@ -278,7 +277,6 @@ export function SessionDetail({ d, session: s, onBack, onEdit, onDelete }) {
             <dl className="sa-kv">
               <dt>Date</dt><dd>{longDate(s.date)}</dd>
               <dt>Time</dt><dd>{cleanTime(s.start_time)} – {cleanTime(s.end_time)}</dd>
-              <dt>Type</dt><dd>{typeLabel(s.session_type)}</dd>
               <dt>Location</dt>
               <dd>
                 {s.location_type === 'at_home' ? 'At home' : s.venue_name || 'Venue'}

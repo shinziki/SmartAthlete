@@ -3,7 +3,7 @@ import { PageHeader, StatRow, Badge, Avatar } from './ui'
 import { FATIGUE_LEVELS } from './fatigue'
 import { readinessBadge, readinessOf, acwrBarClass, metricsForSession, saveJerseyNumber, sessionEnded, JERSEY_NUMBER_PATTERN } from './useCoachData'
 import { moveAthleteToTeam, removeAthleteFromTeam } from './coachTeams'
-import { cleanTime, niceDate, statusBadge, typeBadge, typeLabel } from './format'
+import { cleanTime, locationLabel, niceDate, statusBadge } from './format'
 import { SessionDetail } from './SessionDetail'
 import { LiveNow } from './LiveNow'
 import { isLiveNow } from './liveData'
@@ -721,16 +721,15 @@ export function Sessions({ d, user, onChanged }) {
       <div className="sa-card p-3">
         <div className="table-responsive">
           <table className="table sa-table">
-            <thead><tr><th>Date</th><th>Session</th><th>Type</th><th>Venue</th><th>Time</th><th>Duration</th><th>Attendance</th><th>Status</th><th className="text-end">Actions</th></tr></thead>
+            <thead><tr><th>Date</th><th>Session</th><th>Venue</th><th>Time</th><th>Duration</th><th>Attendance</th><th>Status</th><th className="text-end">Actions</th></tr></thead>
             <tbody>
-              {rows.length === 0 && <Empty cols={9} text="No sessions yet." />}
+              {rows.length === 0 && <Empty cols={8} text="No sessions yet." />}
               {rows.map((s) => (
                 <tr key={s.id} className="sa-row-link" onClick={() => openSession(s.id)}>
                   <td>{niceDate(s.date)}</td>
                   {/* A real button for the keyboard; its click reaches the row */}
                   <td><button className="sa-linkbtn" aria-label={`Open ${s.title}, ${niceDate(s.date)}`}>{s.title}</button></td>
-                  <td><Badge color={typeBadge[s.session_type] || 'blue'}>{typeLabel(s.session_type)}</Badge></td>
-                  <td>{s.venue_name || typeLabel(s.location_type)}</td>
+                  <td>{s.venue_name || locationLabel(s.location_type)}</td>
                   <td>{cleanTime(s.start_time)} – {cleanTime(s.end_time)}</td>
                   <td>{s.total_duration_minutes ? `${s.total_duration_minutes} min` : '—'}</td>
                   <td>{s.status === 'Upcoming' ? '—' : `${s.present}/${rosterSize}`}</td>

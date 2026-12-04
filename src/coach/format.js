@@ -6,7 +6,6 @@ export const longDate = (s) =>
 /** Session start/end times are stored as text; some have a mangled narrow space ("3:00?PM"). */
 export const cleanTime = (t) => (t || '—').replace(/\?/g, ' ')
 
-export const typeBadge = { training: 'blue', conditioning: 'blue', strength: 'blue', scrimmage: 'teal' }
 export const statusBadge = { Upcoming: 'amber', Completed: 'green', 'Not attended': 'gray' }
-const TYPE_LABELS = { sc: 'S&C', at_home: 'At home' }
-export const typeLabel = (t) => (t ? TYPE_LABELS[t] || t.charAt(0).toUpperCase() + t.slice(1).replace(/_/g, ' ') : '—')
+/** Where a session happens: 'venue' -> 'Venue', 'at_home' -> 'At home'. */
+export const locationLabel = (t) => (t ? t.charAt(0).toUpperCase() + t.slice(1).replace(/_/g, ' ') : '—')

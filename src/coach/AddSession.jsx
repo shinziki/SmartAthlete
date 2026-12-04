@@ -589,7 +589,6 @@ const toTimeInput = (t) => {
 export function AddSession({ user, session = null, onCancel, onCreated, onSaved }) {
   const editing = !!session
   const [title, setTitle] = useState(session?.title ?? '')
-  const [sessionType, setSessionType] = useState(session?.session_type || 'training')
   const [date, setDate] = useState(session?.date || todayInput)
   const [startTime, setStartTime] = useState(() => toTimeInput(session?.start_time))
   const [endTime, setEndTime] = useState(() => toTimeInput(session?.end_time))
@@ -719,7 +718,6 @@ export function AddSession({ user, session = null, onCancel, onCreated, onSaved 
       const coachId = (await coachIdRef.current) ?? (await findCoachId(user).catch(() => null))
       const row = {
         title: title.trim(),
-        session_type: sessionType,
         date,
         start_time: toDbTime(startMins),
         end_time: toDbTime(endMins),
@@ -769,13 +767,7 @@ export function AddSession({ user, session = null, onCancel, onCreated, onSaved 
             <section className="sa-card p-3">
               <h2 className="sa-card-title mb-3">Session details</h2>
               <label className="form-label small fw-semibold" htmlFor="as-title">Session title</label>
-              <input id="as-title" className="form-control mb-3" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Tuesday conditioning" maxLength={80} />
-              <div className="form-label small fw-semibold" id="as-type-label">Session type</div>
-              <div className="btn-group w-100" role="group" aria-labelledby="as-type-label">
-                {[['training', 'Training'], ['sc', 'S&C']].map(([v, l]) => (
-                  <button key={v} type="button" className={`btn ${sessionType === v ? 'btn-sa' : 'btn-outline-secondary'}`} aria-pressed={sessionType === v} onClick={() => setSessionType(v)}>{l}</button>
-                ))}
-              </div>
+              <input id="as-title" className="form-control" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Tuesday conditioning" maxLength={80} />
             </section>
 
             <section className="sa-card p-3">
