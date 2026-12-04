@@ -490,3 +490,46 @@ body {
     max-width: 100%;
   }
 }
+
+/* ===== Forgot password (emailed code) ===== */
+.forgot-password-row {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 6px;
+}
+
+.forgot-password-row .toggle-mode-btn {
+  font-size: 13px;
+}
+
+.toggle-mode-btn:disabled {
+  color: var(--gray-500);
+  cursor: not-allowed;
+  background: none;
+}
+
+.reset-code-input {
+  font-size: 20px;
+  letter-spacing: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.password-rules {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  font-size: 13px;
+  color: var(--gray-500);
+}
+
+.password-rules li::before {
+  content: '○ ';
+}
+
+.password-rules li.ok {
+  color: #059669;
+}
+
+.password-rules li.ok::before {
+  content: '✓ ';
+}

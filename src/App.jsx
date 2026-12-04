@@ -1,6 +1,7 @@
 import { useEffect, useState, lazy, Suspense } from 'react'
 import Login from './pages/Login'
 import Register from './pages/Register'
+import ForgotPassword from './pages/ForgotPassword'
 import { supabase } from './supabaseClient'
 
 // Lazy-loaded so Bootstrap's global styles only apply to the coach portal,
@@ -56,7 +57,7 @@ function App() {
 
   // Tab title while signed out (the portal sets its own per page)
   useEffect(() => {
-    if (!user) document.title = page === 'login' ? 'SmartLit | Sign In' : 'SmartLit | Create account'
+    if (!user && page !== 'forgot') document.title = page === 'login' ? 'SmartLit | Sign In' : 'SmartLit | Create account'
   }, [user, page])
 
   const togglePage = () => {
@@ -89,8 +90,10 @@ function App() {
     )
   }
 
+  if (page === 'forgot') return <ForgotPassword onBack={() => setPage('login')} />
+
   return page === 'login'
-    ? <Login onToggle={togglePage} onLogin={handleLogin} />
+    ? <Login onToggle={togglePage} onLogin={handleLogin} onForgot={() => setPage('forgot')} />
     : <Register onToggle={togglePage} />
 }
 

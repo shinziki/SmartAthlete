@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { emailHash, hashPassword, verifyPassword } from '../privacy'
 
-function Login({ onToggle, onLogin }) {
+function Login({ onToggle, onLogin, onForgot }) {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
@@ -193,6 +193,11 @@ function Login({ onToggle, onLogin }) {
                   autoComplete="current-password"
                   required
                 />
+                <div className="forgot-password-row">
+                  <button type="button" className="toggle-mode-btn" onClick={onForgot} id="forgot-password-btn">
+                    Forgot password?
+                  </button>
+                </div>
               </div>
 
               <button type="submit" className="login-btn" id="sign-in-btn" disabled={loading}>
